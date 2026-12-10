@@ -1972,14 +1972,31 @@ apiRouter.patch('/admin/reports/:id', requireAdmin, (req: AuthedRequest, res) =>
 });
 
 apiRouter.post('/agent/chat', requireAuth, async (req: AuthedRequest, res) => {
-  const { message, history = [] } = req.body as {
+  const { message, history = [], pageContext } = req.body as {
     message?: string;
     history?: Array<{ sender: 'user' | 'agent'; content: string }>;
+    pageContext?: string;
   };
   if (!message || typeof message !== 'string' || !message.trim()) {
     res.status(400).json({ error: 'Message content is required.' });
     return;
   }
+
+  const allowedContexts = new Set([
+    'explore',
+    'lost',
+    'matches',
+    'verification',
+    'recovery',
+    'messages',
+    'settings',
+    'notifications',
+    'report_wizard',
+    'admin',
+    'general',
+  ]);
+  const safeContext =
+    typeof pageContext === 'string' && allowedContexts.has(pageContext) ? pageContext : 'general';
 
   const userId = req.user!.id;
   const myItems = db
@@ -2009,8 +2026,19 @@ apiRouter.post('/agent/chat', requireAuth, async (req: AuthedRequest, res) => {
     .map((r) => mapRecoveryRow(r));
 
   const contextData = {
-    user: { fullName: req.user!.fullName, email: req.user!.email },
-    myItems,
+    currentPage: safeContext,
+    user: { fullName: req.user!.fullName, role: req.user!.role },
+    myItems: myItems.map((item) => ({
+      referenceCode: item.referenceCode,
+      reportType: item.reportType,
+      itemName: item.itemName,
+      category: item.category,
+      brand: item.brand,
+      primaryColor: item.primaryColor,
+      status: item.status,
+      generalLocation: item.generalLocation,
+      reportedAt: item.reportedAt,
+    })),
     myMatches: myMatches.map((m) => ({
       confidenceScore: m.confidenceScore,
       classification: m.classification,
@@ -2024,28 +2052,57 @@ apiRouter.post('/agent/chat', requireAuth, async (req: AuthedRequest, res) => {
   };
 
   const ai = getGeminiClient();
-  const fallbackReply = `I have reviewed your account records. You currently have ${myItems.length} report(s) and ${myMatches.length} AI match(es). To mark an item as found, go to My Lost Items and click "FOUND THIS ITEM".`;
+  const normalizedMsg = message.trim().toLowerCase();
+  const contextHelpNotes: Record<string, string> = {
+    explore: 'In Explore, you can browse and filter active reports, or start a new report via "Report Lost Item".',
+    lost: 'In My Lost Items, you can review or update your reports and click "FOUND THIS ITEM" once recovered.',
+    matches: 'In AI Matches, you can inspect 6-signal confidence breakdowns and initiate ownership verification.',
+    verification: 'In Verification Center, owners answer detective questions to confirm identity before handover.',
+    recovery: 'In Recovery Tracker, you can follow all 11 recovery stages from submission to handover.',
+    messages: 'In Messages, verified parties coordinate safe pickup once verification unlocks a thread.',
+    settings: 'In Settings, you can manage your profile details, contact preferences, and map layer defaults.',
+    report_wizard: 'In the Lost Item Wizard, upload photos for Gemini visual extraction and select an India location pin on the live map.',
+  };
+
+  let topicNote = contextHelpNotes[safeContext] ?? 'Use the left navigation to explore reports, inspect AI matches, verify ownership, or track recoveries.';
+  if (normalizedMsg.includes('report')) {
+    topicNote = 'To report a lost item, click "Report Lost Item" in the sidebar, upload up to 2 photos for automatic AI item detail extraction, pin the India location on the interactive map, and add private verification clues.';
+  } else if (normalizedMsg.includes('match')) {
+    topicNote = `You currently have ${myMatches.length} AI match(es). Open "AI Matches" in the sidebar to inspect 6-signal confidence scores and start ownership verification.`;
+  } else if (normalizedMsg.includes('verify') || normalizedMsg.includes('ownership')) {
+    topicNote = 'To verify ownership, open "Verification Center" in the sidebar and answer the detective questions referencing your confidential item traits. Human confirmation is always required before handover.';
+  } else if (normalizedMsg.includes('recovery') || normalizedMsg.includes('process')) {
+    topicNote = `FINDIGO tracks recoveries across 11 stages from Report Submitted to Recovery Completed. You currently have ${myRecoveryCases.length} active recovery case(s) in "Recovery Tracker".`;
+  } else if (normalizedMsg.includes('navigate') || normalizedMsg.includes('help')) {
+    topicNote = 'Use the left sidebar for Explore, My Lost Items, AI Matches, Verification Center, Recovery Tracker, Messages, and Settings.';
+  }
+
+  const fallbackReply = `Live AI generation is temporarily unavailable right now. Account summary: ${myItems.length} report(s), ${myMatches.length} AI match(es), and ${myRecoveryCases.length} recovery case(s). ${topicNote}`;
 
   if (!ai) {
-    res.json({ reply: fallbackReply });
+    res.json({ reply: fallbackReply, aiAvailable: false });
     return;
   }
 
   try {
     const contents: Array<{ role: string; parts: Array<{ text: string }> }> = [];
-    for (const h of history.slice(-8)) {
-      contents.push({
-        role: h.sender === 'user' ? 'user' : 'model',
-        parts: [{ text: h.content }],
-      });
+    const safeHistory = Array.isArray(history) ? history.slice(-8) : [];
+    for (const h of safeHistory) {
+      if (h && typeof h.content === 'string' && h.content.trim()) {
+        contents.push({
+          role: h.sender === 'user' ? 'user' : 'model',
+          parts: [{ text: h.content.slice(0, 1500) }],
+        });
+      }
     }
-    contents.push({ role: 'user', parts: [{ text: message.trim() }] });
+    contents.push({ role: 'user', parts: [{ text: message.trim().slice(0, 2000) }] });
 
     const systemInstruction = [
-      'You are the FINDIGO Recovery Assistant, an expert AI detective assistant helping users recover lost items securely.',
-      'You have access ONLY to the authenticated user\'s authorized records provided in JSON context below.',
-      'Never fabricate match results or expose other users\' private data.',
-      'Be concise, polite, helpful, and professional.',
+      'You are the FINDIGO AI Assistant, an expert lost-and-found recovery assistant helping authenticated users navigate FINDIGO and track their lost items.',
+      'You have access ONLY to the authenticated user\'s authorized summary records provided below. Never expose confidential verification answers, passwords, session tokens, or other users\' private reports.',
+      'Never fabricate match results, items, or platform capabilities.',
+      'Supported FINDIGO capabilities you can guide users on: (1) Reporting lost items with Gemini photo analysis and the India-restricted live map pin picker, (2) Discovering items in Explore, (3) Managing reports in My Lost Items, (4) Inspecting 6-signal matches in AI Matches, (5) Completing Detective Ownership Verification in Verification Center, (6) Following the 11-stage Recovery Tracker, (7) Private recovery Messages once unlocked, and (8) Account/Privacy Settings.',
+      'Keep replies concise, clear, structured, and directly helpful.',
       `USER AUTHORIZED DATA CONTEXT:\n${JSON.stringify(contextData)}`,
     ].join('\n\n');
 
@@ -2057,11 +2114,15 @@ apiRouter.post('/agent/chat', requireAuth, async (req: AuthedRequest, res) => {
       },
     });
 
-    const reply = response.text?.trim() || fallbackReply;
-    res.json({ reply });
+    const reply = response.text?.trim();
+    if (!reply) {
+      res.json({ reply: fallbackReply, aiAvailable: false });
+      return;
+    }
+    res.json({ reply, aiAvailable: true });
   } catch (err) {
-    console.warn('Agent chat AI call failed, using fallback:', err);
-    res.json({ reply: fallbackReply });
+    console.warn('Agent chat AI call failed, returning friendly unavailable response:', err);
+    res.json({ reply: fallbackReply, aiAvailable: false });
   }
 });
 

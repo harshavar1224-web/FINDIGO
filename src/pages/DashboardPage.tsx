@@ -23,12 +23,13 @@ import { SkeletonCard } from '../components/ui/SkeletonCard.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 
 import { ExplorePage } from './ExplorePage.tsx';
-import { RecoveryAssistantView } from '../components/dashboard/RecoveryAssistantView.tsx';
 
 interface DashboardPageProps {
   initialTab?: DashboardTab | 'admin';
   initialMatchId?: string | null;
   onNavigate: (path: string) => void;
+  onTabChange?: (tab: DashboardTab | 'admin') => void;
+  onUnreadCountChange?: (count: number) => void;
 }
 
 const DEFAULT_STATS: UserDashboardStats = {
@@ -42,6 +43,8 @@ export function DashboardPage({
   initialTab = 'explore',
   initialMatchId = null,
   onNavigate,
+  onTabChange,
+  onUnreadCountChange,
 }: DashboardPageProps) {
   const { user, loading: authLoading } = useAuth();
   const [activeTab, setActiveTab] = useState<DashboardTab | 'admin'>(initialTab);
@@ -65,8 +68,15 @@ export function DashboardPage({
   useEffect(() => {
     if (activeTab === 'overview') {
       setActiveTab('explore');
+      onTabChange?.('explore');
+      return;
     }
-  }, [activeTab]);
+    onTabChange?.(activeTab);
+  }, [activeTab, onTabChange]);
+
+  useEffect(() => {
+    onUnreadCountChange?.(unreadCount);
+  }, [unreadCount, onUnreadCountChange]);
 
   const loadDashboardData = useCallback(async () => {
     if (!user) return;
@@ -194,8 +204,6 @@ export function DashboardPage({
           onRefresh={loadDashboardData}
           onNavigate={onNavigate}
         />
-      ) : activeTab === 'agent' ? (
-        <RecoveryAssistantView />
       ) : activeTab === 'matches' ? (
         <MatchesView
           matches={filteredMatches}

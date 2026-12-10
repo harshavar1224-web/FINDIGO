@@ -581,7 +581,7 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
       : category;
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-10">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-10 pb-24">
       <div className="mb-8">
         <p className="font-num text-xs font-bold uppercase tracking-wider text-[#2E4156]">
           Lost Item Intake · Step {step} of 5

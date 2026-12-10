@@ -12,7 +12,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Wand2,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -27,7 +26,6 @@ export type DashboardTab =
   | 'matches'
   | 'verification'
   | 'recovery'
-  | 'agent'
   | 'messages'
   | 'notifications'
   | 'settings';
@@ -100,7 +98,6 @@ export function DashboardShell({
     { id: 'matches', label: 'AI Matches', icon: Sparkles },
     { id: 'verification', label: 'Verification Center', icon: ShieldCheck },
     { id: 'recovery', label: 'Recovery Tracker', icon: Compass },
-    { id: 'agent', label: 'Recovery Assistant', icon: Wand2 },
     { id: 'messages', label: 'Messages', icon: MessageSquare },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
@@ -594,7 +591,7 @@ export function DashboardShell({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-24 max-w-7xl w-full mx-auto">
           {children}
         </main>
       </div>

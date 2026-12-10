@@ -7,6 +7,8 @@ import { AuthPage } from './pages/AuthPage.tsx';
 import { ReportWizardPage } from './pages/ReportWizardPage.tsx';
 import { DashboardPage } from './pages/DashboardPage.tsx';
 import type { DashboardTab } from './components/layout/Sidebar.tsx';
+import { FloatingAiAssistant } from './components/assistant/FloatingAiAssistant.tsx';
+import { apiRequest } from './lib/api.ts';
 
 import { useAuth } from './context/AuthContext.tsx';
 
@@ -14,6 +16,8 @@ function AppRouter() {
   const { user, loading: authLoading } = useAuth();
   const [locationUrl, setLocationUrl] = useState(() => window.location.pathname + window.location.search);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [currentDashboardTab, setCurrentDashboardTab] = useState<DashboardTab | 'admin' | null>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     const onPop = () => {
@@ -67,8 +71,29 @@ function AppRouter() {
     document.title = titleMap[pathname] ?? 'FINDIGO — Your Lost Item. Its Way Back.';
   }, [pathname]);
 
+  const isDashboardRoute =
+    Boolean(user) && (pathname === '/explore' || pathname === '/dashboard' || pathname === '/admin');
+
+  // Keep unread notification count synced even on authenticated routes outside DashboardPage (e.g. /report/lost)
+  useEffect(() => {
+    if (authLoading || !user) {
+      setUnreadCount(0);
+      return;
+    }
+    if (isDashboardRoute) return;
+    let cancelled = false;
+    void apiRequest<{ unreadCount: number }>('/api/notifications')
+      .then((res) => {
+        if (!cancelled) setUnreadCount(res.unreadCount);
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, user, isDashboardRoute, pathname]);
+
   // Authenticated workspace handling: /dashboard, /admin, or /explore when logged in
-  if (user && (pathname === '/explore' || pathname === '/dashboard' || pathname === '/admin')) {
+  if (isDashboardRoute) {
     const rawTab = pathname === '/admin' ? 'admin' : pathname === '/explore' ? 'explore' : search.get('tab');
     const validTabs = new Set<DashboardTab | 'admin'>([
       'explore',
@@ -76,7 +101,6 @@ function AppRouter() {
       'matches',
       'verification',
       'recovery',
-      'agent',
       'messages',
       'notifications',
       'settings',
@@ -109,7 +133,17 @@ function AppRouter() {
           initialTab={initialTab}
           initialMatchId={initialMatchId}
           onNavigate={navigate}
+          onTabChange={setCurrentDashboardTab}
+          onUnreadCountChange={setUnreadCount}
         />
+        {user && !authLoading && (
+          <FloatingAiAssistant
+            currentPath={pathname}
+            activeTab={currentDashboardTab ?? initialTab}
+            unreadCount={unreadCount}
+            onNavigate={navigate}
+          />
+        )}
       </>
     );
   }
@@ -150,6 +184,14 @@ function AppRouter() {
           <LandingPage onNavigate={navigate} />
         )}
       </main>
+      {user && !authLoading && (
+        <FloatingAiAssistant
+          currentPath={pathname}
+          activeTab={null}
+          unreadCount={unreadCount}
+          onNavigate={navigate}
+        />
+      )}
     </div>
   );
 }
