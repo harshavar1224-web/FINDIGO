@@ -46,6 +46,7 @@ import {
   verificationStartSchema,
 } from '../lib/validation/schemas.ts';
 import {
+  AiPhotoAnalysisError,
   analyzeItemWithGemini,
   extractItemDetailsFromPhotos,
   getGeminiClient,
@@ -364,6 +365,7 @@ apiRouter.post('/reports/lost', requireAuth, rateLimit('reports', 20, 60_000), a
     secondaryColor: d.secondaryColor,
     itemType: d.itemType,
     modelInfo: d.modelInfo,
+    material: d.material,
     description: d.description,
     distinctiveFeatures: d.distinctiveFeatures,
     generalLocation: d.generalLocation,
@@ -379,12 +381,12 @@ apiRouter.post('/reports/lost', requireAuth, rateLimit('reports', 20, 60_000), a
   db.prepare(
     `INSERT INTO items (
       id, reference_code, owner_id, report_type, item_name, category, custom_category, brand,
-      primary_color, secondary_color, item_type, model_info, description, distinctive_features,
+      primary_color, secondary_color, item_type, model_info, material, description, distinctive_features,
       confidential_attributes, image_urls_json, reported_at, approximate_time, general_location,
       location_type, latitude, longitude, formatted_address, place_name, street, area, city, district, state, postal_code, country,
       location_selected_at, custody_status, contact_method, status,
       public_visible, search_index_text, is_demo, created_at, updated_at
-    ) VALUES (?, ?, ?, 'lost', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'owner_seeking', ?, 'LOST', 1, ?, 0, ?, ?)`
+    ) VALUES (?, ?, ?, 'lost', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'owner_seeking', ?, 'LOST', 1, ?, 0, ?, ?)`
   ).run(
     id,
     ref,
@@ -397,6 +399,7 @@ apiRouter.post('/reports/lost', requireAuth, rateLimit('reports', 20, 60_000), a
     d.secondaryColor || '',
     d.itemType || '',
     d.modelInfo || '',
+    d.material || '',
     d.description,
     d.distinctiveFeatures || '',
     d.confidentialAttributes || '',
@@ -466,6 +469,7 @@ apiRouter.post('/reports/found', requireAuth, rateLimit('reports', 20, 60_000), 
     secondaryColor: d.secondaryColor,
     itemType: d.itemType,
     modelInfo: d.modelInfo,
+    material: d.material,
     description: d.description,
     distinctiveFeatures: d.distinctiveFeatures,
     generalLocation: d.generalLocation,
@@ -481,12 +485,12 @@ apiRouter.post('/reports/found', requireAuth, rateLimit('reports', 20, 60_000), 
   db.prepare(
     `INSERT INTO items (
       id, reference_code, owner_id, report_type, item_name, category, custom_category, brand,
-      primary_color, secondary_color, item_type, model_info, description, distinctive_features,
+      primary_color, secondary_color, item_type, model_info, material, description, distinctive_features,
       confidential_attributes, image_urls_json, reported_at, approximate_time, general_location,
       location_type, latitude, longitude, formatted_address, place_name, street, area, city, district, state, postal_code, country,
       location_selected_at, custody_status, contact_method, status,
       public_visible, search_index_text, is_demo, created_at, updated_at
-    ) VALUES (?, ?, ?, 'found', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 1, ?, 0, ?, ?)`
+    ) VALUES (?, ?, ?, 'found', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 1, ?, 0, ?, ?)`
   ).run(
     id,
     ref,
@@ -499,6 +503,7 @@ apiRouter.post('/reports/found', requireAuth, rateLimit('reports', 20, 60_000), 
     d.secondaryColor || '',
     d.itemType || '',
     d.modelInfo || '',
+    d.material || '',
     d.description,
     d.distinctiveFeatures || '',
     d.confidentialAttributes,
@@ -942,6 +947,7 @@ apiRouter.patch('/reports/:id', requireAuth, (req: AuthedRequest, res) => {
   const nextSecondary = d.secondaryColor ?? existing.secondaryColor;
   const nextItemType = d.itemType ?? existing.itemType ?? '';
   const nextModelInfo = d.modelInfo ?? existing.modelInfo ?? '';
+  const nextMaterial = d.material ?? existing.material ?? '';
   const nextDesc = d.description ?? existing.description;
   const nextFeatures = d.distinctiveFeatures ?? existing.distinctiveFeatures;
   const nextLoc = d.generalLocation ?? existing.generalLocation;
@@ -981,6 +987,7 @@ apiRouter.patch('/reports/:id', requireAuth, (req: AuthedRequest, res) => {
         secondaryColor: nextSecondary,
         itemType: nextItemType,
         modelInfo: nextModelInfo,
+        material: nextMaterial,
         description: nextDesc,
         distinctiveFeatures: nextFeatures,
         generalLocation: nextLoc,
@@ -997,7 +1004,7 @@ apiRouter.patch('/reports/:id', requireAuth, (req: AuthedRequest, res) => {
   db.prepare(
     `UPDATE items
      SET item_name = ?, category = ?, custom_category = ?, brand = ?, primary_color = ?, secondary_color = ?,
-         item_type = ?, model_info = ?, description = ?, distinctive_features = ?, general_location = ?,
+         item_type = ?, model_info = ?, material = ?, description = ?, distinctive_features = ?, general_location = ?,
          latitude = ?, longitude = ?, formatted_address = ?, place_name = ?, street = ?, area = ?, city = ?, district = ?, state = ?, postal_code = ?, country = ?, location_selected_at = ?,
          reported_at = ?, approximate_time = ?, status = ?, public_visible = ?, search_index_text = ?,
          archived_at = CASE WHEN ? IN ('ARCHIVED', 'OWNER_ARCHIVE') THEN COALESCE(archived_at, ?) ELSE archived_at END,
@@ -1012,6 +1019,7 @@ apiRouter.patch('/reports/:id', requireAuth, (req: AuthedRequest, res) => {
     nextSecondary,
     nextItemType,
     nextModelInfo,
+    nextMaterial,
     nextDesc,
     nextFeatures,
     nextLoc,
@@ -1118,19 +1126,79 @@ apiRouter.delete('/reports/:id', requireAuth, (req: AuthedRequest, res) => {
 });
 
 // --- AI PHOTO AUTO-FILL & ANALYSIS ---
-apiRouter.post('/ai/analyze-photo', requireAuth, rateLimit('ai-photo', 15, 60_000), async (req: AuthedRequest, res) => {
-  const { imageUrls } = req.body as { imageUrls?: unknown };
-  if (!Array.isArray(imageUrls) || imageUrls.length === 0 || imageUrls.length > 2) {
-    res.status(400).json({ error: 'Provide 1 or 2 uploaded image URLs to analyze.' });
+apiRouter.post('/ai/analyze-photo', requireAuth, rateLimit('ai-photo', 20, 60_000), async (req: AuthedRequest, res) => {
+  const requestId = crypto.randomUUID().slice(0, 8);
+  const body = req.body as {
+    imageUrls?: unknown;
+    imageUrl?: unknown;
+    dataUrl?: unknown;
+    forceRefresh?: unknown;
+    bypassCache?: unknown;
+  };
+
+  let rawInputs: unknown[] = [];
+  if (Array.isArray(body.imageUrls)) {
+    rawInputs = body.imageUrls;
+  } else if (typeof body.imageUrl === 'string') {
+    rawInputs = [body.imageUrl];
+  } else if (typeof body.dataUrl === 'string') {
+    rawInputs = [body.dataUrl];
+  }
+
+  if (rawInputs.length === 0 || rawInputs.length > 2) {
+    res.status(400).json({
+      error: 'Provide 1 or 2 uploaded image URLs or image data payloads to analyze.',
+      failureStage: 'IMAGE_VALIDATION_FAILED',
+      requestId,
+    });
     return;
   }
-  const cleanUrls = imageUrls.filter((u): u is string => typeof u === 'string' && u.length > 0 && u.length < 500);
+
+  const MAX_URL_OR_DATAURL_CHARS = 7_500_000; // Covers up to 5 MB binary as Base64 data URL
+  const cleanUrls = rawInputs.filter(
+    (u): u is string =>
+      typeof u === 'string' &&
+      u.trim().length > 0 &&
+      u.length <= MAX_URL_OR_DATAURL_CHARS &&
+      (u.trim().startsWith('/uploads/') ||
+        u.trim().startsWith('/src/assets/images/') ||
+        u.trim().startsWith('data:image/'))
+  );
+
   if (cleanUrls.length === 0) {
-    res.status(400).json({ error: 'Invalid image URLs provided.' });
+    res.status(400).json({
+      error: 'Invalid or unsupported image reference provided. Upload a JPG, JPEG, PNG, or WEBP image.',
+      failureStage: 'IMAGE_VALIDATION_FAILED',
+      requestId,
+    });
     return;
   }
-  const extraction = await extractItemDetailsFromPhotos(cleanUrls);
-  res.json({ extraction });
+
+  try {
+    const extraction = await extractItemDetailsFromPhotos(cleanUrls, {
+      bypassCache: Boolean(body.forceRefresh || body.bypassCache),
+      requestId,
+    });
+    res.json({ extraction });
+  } catch (err) {
+    if (err instanceof AiPhotoAnalysisError) {
+      res.status(err.httpStatus).json({
+        error: err.userMessage,
+        failureStage: err.failureStage,
+        requestId: err.requestId,
+        rateLimited: err.rateLimited,
+        ...(process.env.NODE_ENV !== 'production' && err.diagnosticDetail
+          ? { diagnosticDetail: err.diagnosticDetail }
+          : {}),
+      });
+      return;
+    }
+    res.status(502).json({
+      error: 'Unable to analyze this image. Please try again.',
+      failureStage: 'AI_REQUEST_FAILED',
+      requestId,
+    });
+  }
 });
 
 apiRouter.post('/ai/analyze', requireAuth, rateLimit('ai-analyze', 15, 60_000), async (req: AuthedRequest, res) => {

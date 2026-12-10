@@ -40,6 +40,7 @@ export const lostReportSchema = z
     secondaryColor: z.string().trim().max(40).nullish().transform((val) => val ?? ''),
     itemType: z.string().trim().max(80).nullish().transform((val) => val ?? ''),
     modelInfo: z.string().trim().max(80).nullish().transform((val) => val ?? ''),
+    material: z.string().trim().max(80).nullish().transform((val) => val ?? ''),
     description: z.string().trim().min(10, 'Provide at least 10 characters describing the lost item').max(2000),
     distinctiveFeatures: z.string().trim().max(600).nullish().transform((val) => val ?? ''),
     confidentialAttributes: z.string().trim().max(1000).nullish().transform((val) => val ?? ''),
@@ -82,6 +83,7 @@ export const foundReportSchema = z
     secondaryColor: z.string().trim().max(40).nullish().transform((val) => val ?? ''),
     itemType: z.string().trim().max(80).nullish().transform((val) => val ?? ''),
     modelInfo: z.string().trim().max(80).nullish().transform((val) => val ?? ''),
+    material: z.string().trim().max(80).nullish().transform((val) => val ?? ''),
     description: z.string().trim().min(10, 'Provide physical characteristics').max(2000),
     distinctiveFeatures: z.string().trim().max(600).nullish().transform((val) => val ?? ''),
     confidentialAttributes: z
@@ -158,6 +160,7 @@ export const updateReportSchema = z
     secondaryColor: z.string().trim().max(40).nullish().transform((val) => val ?? ''),
     itemType: z.string().trim().max(80).nullish().transform((val) => val ?? ''),
     modelInfo: z.string().trim().max(80).nullish().transform((val) => val ?? ''),
+    material: z.string().trim().max(80).nullish().transform((val) => val ?? ''),
     description: z.string().trim().min(10, 'Description must be at least 10 characters').max(2000).optional(),
     distinctiveFeatures: z.string().trim().max(600).nullish().transform((val) => val ?? ''),
     generalLocation: z.string().trim().min(2).max(140).optional(),

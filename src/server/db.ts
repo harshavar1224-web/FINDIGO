@@ -249,6 +249,7 @@ const additiveCols: Array<[string, string]> = [
   ['custom_category', "TEXT NOT NULL DEFAULT ''"],
   ['item_type', "TEXT NOT NULL DEFAULT ''"],
   ['model_info', "TEXT NOT NULL DEFAULT ''"],
+  ['material', "TEXT NOT NULL DEFAULT ''"],
   ['public_visible', 'INTEGER NOT NULL DEFAULT 1'],
   ['archived_at', 'TEXT'],
   ['public_cleaned_at', 'TEXT'],
@@ -277,6 +278,7 @@ db.exec(`
   UPDATE items SET category = 'Personal Belongings' WHERE category = 'Personal belongings';
   UPDATE items SET public_visible = 0, search_index_text = '' WHERE status IN ('FOUND', 'recovered', 'OWNER_ARCHIVE', 'ARCHIVED', 'closed', 'duplicate_merged', 'flagged');
   UPDATE items SET reward_note = NULL WHERE reward_note IS NOT NULL;
+  DELETE FROM ai_analysis_cache WHERE result_json NOT LIKE '%"aiSource":"gemini"%';
 `);
 
 // Safe additive migration for profiles table
@@ -295,6 +297,7 @@ export function buildSearchIndexText(input: {
   secondaryColor?: string;
   itemType?: string;
   modelInfo?: string;
+  material?: string;
   description: string;
   distinctiveFeatures?: string;
   generalLocation: string;
@@ -315,6 +318,7 @@ export function buildSearchIndexText(input: {
     input.secondaryColor ?? '',
     input.itemType ?? '',
     input.modelInfo ?? '',
+    input.material ?? '',
     input.description,
     input.distinctiveFeatures ?? '',
     input.generalLocation,
@@ -367,6 +371,7 @@ export function mapItemRow(row: Record<string, unknown>, includeEmbedding = fals
     secondaryColor: String(row.secondary_color ?? ''),
     itemType: String(row.item_type ?? ''),
     modelInfo: String(row.model_info ?? ''),
+    material: String(row.material ?? ''),
     description: String(row.description),
     distinctiveFeatures: String(row.distinctive_features ?? ''),
     confidentialAttributes: String(row.confidential_attributes ?? ''),

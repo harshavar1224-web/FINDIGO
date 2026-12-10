@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -8,10 +8,11 @@ import {
   Loader2,
   Lock,
   MapPin,
+  RefreshCw,
   Sparkles,
   Wand2,
 } from 'lucide-react';
-import { apiRequest } from '../lib/api.ts';
+import { ApiError, apiRequest } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import {
   ITEM_CATEGORIES,
@@ -41,7 +42,19 @@ type AiPopulatedKey =
   | 'secondaryColor'
   | 'itemType'
   | 'modelInfo'
+  | 'material'
   | 'distinctiveFeatures';
+
+function logWizardAi(stage: string, meta: Record<string, unknown> = {}) {
+  console.info(
+    JSON.stringify({
+      scope: 'AI_IMAGE_PIPELINE_CLIENT',
+      timestamp: new Date().toISOString(),
+      stage,
+      ...meta,
+    })
+  );
+}
 
 function AiGeneratedBadge() {
   return (
@@ -58,11 +71,15 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
 
   // Step 1: Photos & AI Vision Extraction
   const [imageUrls, setImageUrls] = useState<string[]>([]);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [aiStatusNote, setAiStatusNote] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [aiPreview, setAiPreview] = useState<AiPhotoExtractionResult | null>(null);
   const [aiFields, setAiFields] = useState<Partial<Record<AiPopulatedKey, boolean>>>({});
-  const inFlightAnalysisRef = useRef(false);
+  const manualEditsRef = useRef<Set<AiPopulatedKey>>(new Set());
+  const analysisRequestIdRef = useRef(0);
+  const analysisAbortRef = useRef<AbortController | null>(null);
   const lastAnalyzedSignatureRef = useRef<string>('');
 
   // Step 2: Item Details
@@ -74,7 +91,19 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
   const [secondaryColor, setSecondaryColor] = useState('');
   const [itemType, setItemType] = useState('');
   const [modelInfo, setModelInfo] = useState('');
+  const [material, setMaterial] = useState('');
   const [distinctiveFeatures, setDistinctiveFeatures] = useState('');
+
+  const markManualEdit = useCallback((field: AiPopulatedKey) => {
+    manualEditsRef.current.add(field);
+    setAiFields((prev) => (prev[field] ? { ...prev, [field]: false } : prev));
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      analysisAbortRef.current?.abort();
+    };
+  }, []);
 
   // Step 3: Description & Location
   const [description, setDescription] = useState('');
@@ -120,68 +149,98 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
 
   const applyAiExtraction = useCallback(
     (result: AiPhotoExtractionResult, forceOverwrite: boolean) => {
-      const nextFlags: Partial<Record<AiPopulatedKey, boolean>> = { ...aiFields };
+      try {
+        const nextFlags: Partial<Record<AiPopulatedKey, boolean>> = { ...aiFields };
+        const edited = manualEditsRef.current;
 
-      const shouldFill = (currentVal: string) =>
-        forceOverwrite || currentVal.trim().length === 0;
+        const canUpdate = (field: AiPopulatedKey, currentVal: string) => {
+          if (edited.has(field)) return false;
+          return forceOverwrite || currentVal.trim().length === 0;
+        };
 
-      if (result.itemName && result.itemName !== 'Unknown' && shouldFill(itemName)) {
-        setItemName(result.itemName);
-        nextFlags.itemName = true;
+        const updatedFieldNames: string[] = [];
+
+        if (result.itemName && result.itemName !== 'Unknown' && canUpdate('itemName', itemName)) {
+          setItemName(result.itemName);
+          nextFlags.itemName = true;
+          updatedFieldNames.push('itemName');
+        }
+
+        if (
+          result.category &&
+          ITEM_CATEGORIES.includes(result.category as ItemCategory) &&
+          !edited.has('category') &&
+          (forceOverwrite || !aiFields.category)
+        ) {
+          setCategory(result.category as ItemCategory);
+          nextFlags.category = true;
+          updatedFieldNames.push('category');
+        }
+
+        if (result.brand && canUpdate('brand', brand)) {
+          setBrand(result.brand);
+          nextFlags.brand = true;
+          updatedFieldNames.push('brand');
+        }
+
+        if (result.primaryColor && result.primaryColor !== 'Unknown' && canUpdate('primaryColor', primaryColor)) {
+          setPrimaryColor(result.primaryColor);
+          nextFlags.primaryColor = true;
+          updatedFieldNames.push('primaryColor');
+        }
+
+        if (result.secondaryColor && canUpdate('secondaryColor', secondaryColor)) {
+          setSecondaryColor(result.secondaryColor);
+          nextFlags.secondaryColor = true;
+          updatedFieldNames.push('secondaryColor');
+        }
+
+        if (result.itemType && result.itemType !== 'Unknown' && canUpdate('itemType', itemType)) {
+          setItemType(result.itemType);
+          nextFlags.itemType = true;
+          updatedFieldNames.push('itemType');
+        }
+
+        if (result.modelInfo && result.modelInfo !== 'Unknown' && canUpdate('modelInfo', modelInfo)) {
+          setModelInfo(result.modelInfo);
+          nextFlags.modelInfo = true;
+          updatedFieldNames.push('modelInfo');
+        }
+
+        if (result.material && result.material !== 'Unknown' && canUpdate('material', material)) {
+          setMaterial(result.material);
+          nextFlags.material = true;
+          updatedFieldNames.push('material');
+        }
+
+        const combinedMarks = [
+          result.distinctiveFeatures,
+          result.visibleDamage && result.visibleDamage !== 'None visible' && result.visibleDamage !== 'None'
+            ? `Visible wear: ${result.visibleDamage}`
+            : '',
+          result.visibleText && result.visibleText !== 'None visible' && result.visibleText !== 'None'
+            ? `Visible text: ${result.visibleText}`
+            : '',
+        ]
+          .filter((s) => s && s !== 'None' && s !== 'Unknown')
+          .join(' · ');
+
+        if (combinedMarks && canUpdate('distinctiveFeatures', distinctiveFeatures)) {
+          setDistinctiveFeatures(combinedMarks);
+          nextFlags.distinctiveFeatures = true;
+          updatedFieldNames.push('distinctiveFeatures');
+        }
+
+        setAiFields(nextFlags);
+        logWizardAi('FORM_FIELDS_UPDATED', {
+          updatedFields: updatedFieldNames,
+          preservedManualEdits: Array.from(edited),
+        });
+      } catch (err) {
+        logWizardAi('FORM_UPDATE_FAILED', {
+          error: err instanceof Error ? err.message : 'Unknown form update error',
+        });
       }
-
-      if (
-        result.category &&
-        ITEM_CATEGORIES.includes(result.category as ItemCategory) &&
-        (forceOverwrite || !aiFields.category)
-      ) {
-        setCategory(result.category as ItemCategory);
-        nextFlags.category = true;
-      }
-
-      if (result.brand && shouldFill(brand)) {
-        setBrand(result.brand);
-        nextFlags.brand = true;
-      }
-
-      if (result.primaryColor && result.primaryColor !== 'Unknown' && shouldFill(primaryColor)) {
-        setPrimaryColor(result.primaryColor);
-        nextFlags.primaryColor = true;
-      }
-
-      if (result.secondaryColor && shouldFill(secondaryColor)) {
-        setSecondaryColor(result.secondaryColor);
-        nextFlags.secondaryColor = true;
-      }
-
-      if (result.itemType && result.itemType !== 'Unknown' && shouldFill(itemType)) {
-        setItemType(result.itemType);
-        nextFlags.itemType = true;
-      }
-
-      if (result.modelInfo && result.modelInfo !== 'Unknown' && shouldFill(modelInfo)) {
-        setModelInfo(result.modelInfo);
-        nextFlags.modelInfo = true;
-      }
-
-      const combinedMarks = [
-        result.distinctiveFeatures,
-        result.visibleDamage && result.visibleDamage !== 'None visible'
-          ? `Visible wear: ${result.visibleDamage}`
-          : '',
-        result.visibleText && result.visibleText !== 'None visible'
-          ? `Visible text: ${result.visibleText}`
-          : '',
-      ]
-        .filter((s) => s && s !== 'None' && s !== 'Unknown')
-        .join(' · ');
-
-      if (combinedMarks && shouldFill(distinctiveFeatures)) {
-        setDistinctiveFeatures(combinedMarks);
-        nextFlags.distinctiveFeatures = true;
-      }
-
-      setAiFields(nextFlags);
     },
     [
       aiFields,
@@ -189,6 +248,7 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
       distinctiveFeatures,
       itemName,
       itemType,
+      material,
       modelInfo,
       primaryColor,
       secondaryColor,
@@ -197,46 +257,82 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
 
   const runPhotoAnalysis = useCallback(
     async (urlsToAnalyze: string[], forceOverwrite: boolean) => {
-      if (urlsToAnalyze.length === 0 || inFlightAnalysisRef.current) return;
+      if (urlsToAnalyze.length === 0) return;
       const signature = urlsToAnalyze.join('|');
       if (!forceOverwrite && signature === lastAnalyzedSignatureRef.current) return;
 
-      inFlightAnalysisRef.current = true;
+      analysisAbortRef.current?.abort();
+      const controller = new AbortController();
+      analysisAbortRef.current = controller;
+      const requestSeq = ++analysisRequestIdRef.current;
+
       setAnalyzing(true);
+      setAiError(null);
       setAiStatusNote(null);
       setError(null);
+
+      logWizardAi('AI_ANALYSIS_TRIGGERED', {
+        imageCount: urlsToAnalyze.length,
+        forceRefresh: forceOverwrite,
+        requestSeq,
+      });
 
       try {
         const res = await apiRequest<{ extraction: AiPhotoExtractionResult }>(
           '/api/ai/analyze-photo',
           {
             method: 'POST',
-            body: JSON.stringify({ imageUrls: urlsToAnalyze.slice(0, 2) }),
+            signal: controller.signal,
+            body: JSON.stringify({
+              imageUrls: urlsToAnalyze.slice(0, 2),
+              forceRefresh: forceOverwrite,
+            }),
           }
         );
+
+        if (requestSeq !== analysisRequestIdRef.current) {
+          return;
+        }
+
         lastAnalyzedSignatureRef.current = signature;
         setAiPreview(res.extraction);
+        setAiError(null);
         applyAiExtraction(res.extraction, forceOverwrite);
-
-        if (res.extraction.aiSource === 'gemini') {
-          setAiStatusNote(
-            'AI visual inspection extracted visible details into Step 2. Review and adjust anything before submitting.'
-          );
-        } else {
-          setAiStatusNote(
-            res.extraction.statusNote ||
-              'Visual AI service was busy or unavailable, so baseline fields were prepared. Please review and complete details in Step 2.'
-          );
-        }
+        setAiStatusNote('AI analysis completed. Please review the suggested details.');
+        logWizardAi('AI_ANALYSIS_COMPLETED', {
+          requestSeq,
+          backendRequestId: res.extraction.requestId,
+          cached: Boolean(res.extraction.cached),
+          category: res.extraction.category,
+        });
       } catch (err) {
-        setAiStatusNote(
-          err instanceof Error
-            ? `AI analysis note: ${err.message}. You can enter details manually in Step 2.`
-            : 'Unable to analyze photograph automatically. Please fill details manually in Step 2.'
-        );
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        if (requestSeq !== analysisRequestIdRef.current) {
+          return;
+        }
+
+        const detail =
+          err instanceof ApiError
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : 'Unable to analyze this image. Please try again.';
+
+        setAiPreview(null);
+        setAiError('Unable to analyze this image. Please try again.');
+        setAiStatusNote(detail);
+        logWizardAi('AI_REQUEST_FAILED', {
+          requestSeq,
+          failureStage: err instanceof ApiError ? err.failureStage : undefined,
+          backendRequestId: err instanceof ApiError ? err.requestId : undefined,
+          error: detail,
+        });
       } finally {
-        inFlightAnalysisRef.current = false;
-        setAnalyzing(false);
+        if (requestSeq === analysisRequestIdRef.current) {
+          setAnalyzing(false);
+        }
       }
     },
     [applyAiExtraction]
@@ -245,8 +341,12 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
   const handlePhotosChanged = (nextUrls: string[]) => {
     setImageUrls(nextUrls);
     if (nextUrls.length === 0) {
+      analysisAbortRef.current?.abort();
+      analysisRequestIdRef.current += 1;
+      setAnalyzing(false);
       setAiPreview(null);
       setAiStatusNote(null);
+      setAiError(null);
       lastAnalyzedSignatureRef.current = '';
       return;
     }
@@ -430,6 +530,7 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
         secondaryColor: secondaryColor.trim(),
         itemType: itemType.trim(),
         modelInfo: modelInfo.trim(),
+        material: material.trim(),
         description: description.trim(),
         distinctiveFeatures: distinctiveFeatures.trim(),
         confidentialAttributes: confidentialAttributes.trim(),
@@ -547,28 +648,41 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
             <ImageUploader
               value={imageUrls}
               onChange={handlePhotosChanged}
+              onUploadStateChange={setUploadingPhotos}
               maxFiles={2}
             />
 
             {/* Manual Trigger + Analysis Indicator */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#C5CDD1] bg-white/75 backdrop-blur-md p-4">
+            <div
+              className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border p-4 backdrop-blur-md ${
+                aiError
+                  ? 'border-[#C86D72] bg-white/90'
+                  : 'border-[#C5CDD1] bg-white/75'
+              }`}
+            >
               <div className="flex items-center gap-3 min-w-0">
                 {analyzing ? (
                   <Loader2 className="w-5 h-5 text-[#2E4156] animate-spin shrink-0" aria-hidden="true" />
+                ) : aiError ? (
+                  <AlertCircle className="w-5 h-5 text-[#8B353B] shrink-0" aria-hidden="true" />
                 ) : (
                   <Sparkles className="w-5 h-5 text-[#2E4156] shrink-0" aria-hidden="true" />
                 )}
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-[#1A2D42]">
+                  <p className={`text-xs font-semibold ${aiError ? 'text-[#8B353B]' : 'text-[#1A2D42]'}`}>
                     {analyzing
                       ? 'Analyzing your item...'
-                      : imageUrls.length > 0
-                        ? 'AI Visual Extraction Ready'
-                        : 'Optional Photo AI Extraction'}
+                      : aiError
+                        ? aiError
+                        : aiPreview
+                          ? 'AI Visual Extraction Complete'
+                          : imageUrls.length > 0
+                            ? 'AI Visual Extraction Ready'
+                            : 'Optional Photo AI Extraction'}
                   </p>
                   <p className="text-xs text-[#64717D] mt-0.5">
                     {analyzing
-                      ? 'Extracting category, brand, primary colors, item type, and distinctive cues.'
+                      ? 'Extracting category, brand, primary colors, material, item type, and distinctive cues.'
                       : aiStatusNote ||
                         'Upload up to 2 photos (JPG, JPEG, PNG, WEBP). You can always refine extracted attributes in the next step.'}
                   </p>
@@ -578,12 +692,26 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
               {imageUrls.length > 0 && (
                 <button
                   type="button"
-                  disabled={analyzing}
+                  disabled={analyzing || uploadingPhotos}
                   onClick={() => void runPhotoAnalysis(imageUrls, true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#2E4156] text-white text-xs font-semibold hover:bg-[#1A2D42] disabled:opacity-55 whitespace-nowrap shrink-0 cursor-pointer"
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] text-white text-xs font-semibold disabled:opacity-55 whitespace-nowrap shrink-0 cursor-pointer ${
+                    aiError
+                      ? 'bg-[#8B353B] hover:bg-[#70282D]'
+                      : 'bg-[#2E4156] hover:bg-[#1A2D42]'
+                  }`}
                 >
-                  <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{analyzing ? 'Analyzing...' : 'Analyze Item'}</span>
+                  {aiError ? (
+                    <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {analyzing
+                      ? 'Analyzing...'
+                      : aiError
+                        ? 'Retry Analysis'
+                        : 'Analyze Item'}
+                  </span>
                 </button>
               )}
             </div>
@@ -600,7 +728,7 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                   <div>
                     <span className="text-[#64717D] block">Suggested Name</span>
-                    <span className="font-semibold text-[#1A2D42]">{aiPreview.itemName}</span>
+                    <span className="font-semibold text-[#1A2D42]">{aiPreview.itemName || '—'}</span>
                   </div>
                   <div>
                     <span className="text-[#64717D] block">Category</span>
@@ -613,7 +741,7 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
                   <div>
                     <span className="text-[#64717D] block">Colors</span>
                     <span className="font-semibold text-[#1A2D42]">
-                      {aiPreview.primaryColor}
+                      {aiPreview.primaryColor || '—'}
                       {aiPreview.secondaryColor && aiPreview.secondaryColor !== 'None'
                         ? ` / ${aiPreview.secondaryColor}`
                         : ''}
@@ -621,12 +749,12 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
                   </div>
                   <div>
                     <span className="text-[#64717D] block">Item Type</span>
-                    <span className="font-semibold text-[#1A2D42]">{aiPreview.itemType}</span>
+                    <span className="font-semibold text-[#1A2D42]">{aiPreview.itemType || '—'}</span>
                   </div>
                   <div>
                     <span className="text-[#64717D] block">Material / Shape</span>
                     <span className="font-semibold text-[#1A2D42]">
-                      {aiPreview.material} · {aiPreview.shape}
+                      {[aiPreview.material, aiPreview.shape].filter(Boolean).join(' · ') || '—'}
                     </span>
                   </div>
                 </div>
@@ -641,7 +769,7 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
               </span>
               <button
                 type="button"
-                disabled={analyzing}
+                disabled={analyzing || uploadingPhotos}
                 onClick={() => {
                   setError(null);
                   setStep(2);
@@ -680,6 +808,7 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
                   type="text"
                   value={itemName}
                   onChange={(e) => {
+                    markManualEdit('itemName');
                     setItemName(e.target.value);
                     setFieldErrors((f) => ({ ...f, itemName: false }));
                   }}
@@ -702,6 +831,7 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
                   value={category}
                   ariaLabel="Item Category"
                   onChange={(val) => {
+                    markManualEdit('category');
                     setCategory(val as ItemCategory);
                     if (val !== 'Other') {
                       setCustomCategory('');
@@ -747,7 +877,10 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
                   id="item-brand"
                   type="text"
                   value={brand}
-                  onChange={(e) => setBrand(e.target.value)}
+                  onChange={(e) => {
+                    markManualEdit('brand');
+                    setBrand(e.target.value);
+                  }}
                   placeholder="Unknown if unbranded or unclear"
                   className="glass-input w-full px-3.5 py-2.5 text-sm"
                 />
@@ -766,6 +899,7 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
                     type="text"
                     value={primaryColor}
                     onChange={(e) => {
+                      markManualEdit('primaryColor');
                       setPrimaryColor(e.target.value);
                       setFieldErrors((f) => ({ ...f, primaryColor: false }));
                     }}
@@ -786,7 +920,10 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
                     id="item-scolor"
                     type="text"
                     value={secondaryColor}
-                    onChange={(e) => setSecondaryColor(e.target.value)}
+                    onChange={(e) => {
+                      markManualEdit('secondaryColor');
+                      setSecondaryColor(e.target.value);
+                    }}
                     placeholder="None or Silver"
                     className="glass-input w-full px-3.5 py-2.5 text-sm"
                   />
@@ -804,7 +941,10 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
                   id="item-type"
                   type="text"
                   value={itemType}
-                  onChange={(e) => setItemType(e.target.value)}
+                  onChange={(e) => {
+                    markManualEdit('itemType');
+                    setItemType(e.target.value);
+                  }}
                   placeholder="e.g. Over-Ear Headphones, Bi-fold Wallet"
                   className="glass-input w-full px-3.5 py-2.5 text-sm"
                 />
@@ -821,28 +961,56 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
                   id="item-model"
                   type="text"
                   value={modelInfo}
-                  onChange={(e) => setModelInfo(e.target.value)}
+                  onChange={(e) => {
+                    markManualEdit('modelInfo');
+                    setModelInfo(e.target.value);
+                  }}
                   placeholder="e.g. WH-1000XM5 or Unknown"
                   className="glass-input w-full px-3.5 py-2.5 text-sm"
                 />
               </div>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <label htmlFor="item-marks" className="text-xs font-semibold text-[#263442]">
-                  Distinctive Features
-                </label>
-                {aiFields.distinctiveFeatures && <AiGeneratedBadge />}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label htmlFor="item-material" className="text-xs font-semibold text-[#263442]">
+                    Material
+                  </label>
+                  {aiFields.material && <AiGeneratedBadge />}
+                </div>
+                <input
+                  id="item-material"
+                  type="text"
+                  value={material}
+                  onChange={(e) => {
+                    markManualEdit('material');
+                    setMaterial(e.target.value);
+                  }}
+                  placeholder="e.g. Matte Plastic, Brushed Aluminum, Leather"
+                  className="glass-input w-full px-3.5 py-2.5 text-sm"
+                />
               </div>
-              <input
-                id="item-marks"
-                type="text"
-                value={distinctiveFeatures}
-                onChange={(e) => setDistinctiveFeatures(e.target.value)}
-                placeholder="Visible scratches, stickers, keychains, engraving, or wear marks..."
-                className="glass-input w-full px-3.5 py-2.5 text-sm"
-              />
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label htmlFor="item-marks" className="text-xs font-semibold text-[#263442]">
+                    Distinctive Features
+                  </label>
+                  {aiFields.distinctiveFeatures && <AiGeneratedBadge />}
+                </div>
+                <input
+                  id="item-marks"
+                  type="text"
+                  value={distinctiveFeatures}
+                  onChange={(e) => {
+                    markManualEdit('distinctiveFeatures');
+                    setDistinctiveFeatures(e.target.value);
+                  }}
+                  placeholder="Visible scratches, stickers, keychains, engraving, or wear marks..."
+                  className="glass-input w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
             </div>
 
             <div className="pt-3 flex items-center justify-between">
@@ -1234,6 +1402,12 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
                 <div className="flex justify-between gap-4">
                   <span className="text-[#64717D]">Item Type</span>
                   <span className="text-[#263442] text-right">{itemType}</span>
+                </div>
+              )}
+              {material && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#64717D]">Material</span>
+                  <span className="text-[#263442] text-right">{material}</span>
                 </div>
               )}
               <div className="flex justify-between gap-4">

@@ -123,6 +123,8 @@ export interface AiPhotoExtractionResult {
   cached?: boolean;
   rateLimited?: boolean;
   statusNote?: string;
+  requestId?: string;
+  failureStage?: string;
 }
 
 export interface UserProfile {
@@ -150,6 +152,7 @@ export interface ItemReport {
   secondaryColor: string;
   itemType?: string;
   modelInfo?: string;
+  material?: string;
   description: string;
   distinctiveFeatures: string;
   confidentialAttributes?: string; // Stripped on public & non-owner responses

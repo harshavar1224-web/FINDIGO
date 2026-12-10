@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { z } from 'zod';
 import {
   ITEM_CATEGORIES,
   type AiAnalysisResult,
@@ -17,6 +18,89 @@ import {
 } from '../../lib/verification/evaluator.ts';
 import { db } from '../db.ts';
 import { resolveSafeUploadPath } from '../security.ts';
+
+export type AiFailureStage =
+  | 'IMAGE_VALIDATION_FAILED'
+  | 'IMAGE_PROCESSING_FAILED'
+  | 'AI_AUTHENTICATION_FAILED'
+  | 'AI_MODEL_UNAVAILABLE'
+  | 'AI_RATE_LIMITED'
+  | 'AI_REQUEST_FAILED'
+  | 'AI_RESPONSE_EMPTY'
+  | 'AI_RESPONSE_PARSE_FAILED';
+
+export class AiPhotoAnalysisError extends Error {
+  httpStatus: number;
+  failureStage: AiFailureStage;
+  userMessage: string;
+  requestId: string;
+  rateLimited: boolean;
+  diagnosticDetail?: string;
+
+  constructor(params: {
+    message: string;
+    userMessage: string;
+    httpStatus: number;
+    failureStage: AiFailureStage;
+    requestId: string;
+    rateLimited?: boolean;
+    diagnosticDetail?: string;
+  }) {
+    super(params.message);
+    this.name = 'AiPhotoAnalysisError';
+    this.httpStatus = params.httpStatus;
+    this.failureStage = params.failureStage;
+    this.userMessage = params.userMessage;
+    this.requestId = params.requestId;
+    this.rateLimited = Boolean(params.rateLimited);
+    this.diagnosticDetail = params.diagnosticDetail;
+  }
+}
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const GEMINI_VISION_MODEL = 'gemini-4-hydrogen';
+const PRIMARY_MODEL_TIMEOUT_MS = 10_000;
+const FALLBACK_MODEL_TIMEOUT_MS = 18_000;
+
+function logAiStage(
+  requestId: string,
+  stage: string,
+  meta: Record<string, unknown> = {}
+): void {
+  const safeMeta: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(meta)) {
+    const lk = k.toLowerCase();
+    if (lk.includes('key') || lk.includes('token') || lk.includes('cookie') || lk.includes('base64') || lk === 'data') {
+      continue;
+    }
+    safeMeta[k] = v;
+  }
+  const line = JSON.stringify({
+    scope: 'AI_IMAGE_ANALYSIS',
+    requestId,
+    timestamp: new Date().toISOString(),
+    stage,
+    ...safeMeta,
+  });
+  console.info(line);
+
+  if (stage.endsWith('_FAILED') || stage === 'AI_RESPONSE_EMPTY' || stage === 'AI_ANALYSIS_COMPLETED') {
+    try {
+      db.prepare(
+        'INSERT INTO agent_logs (id, recovery_case_id, action, input_summary, output_summary, execution_status, created_at) VALUES (?, NULL, ?, ?, ?, ?, ?)'
+      ).run(
+        crypto.randomUUID(),
+        `photo_analysis:${stage}`,
+        `req=${requestId}`,
+        JSON.stringify(safeMeta).slice(0, 400),
+        stage === 'AI_ANALYSIS_COMPLETED' ? 'success' : 'error',
+        new Date().toISOString()
+      );
+    } catch {
+      // Never throw on telemetry logging
+    }
+  }
+}
 
 export function isGeminiConfigured(): boolean {
   const key = process.env.GEMINI_API_KEY?.trim();
@@ -35,40 +119,171 @@ export function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+export function verifyImageMagicBytes(buffer: Buffer, declaredMime?: string): string | null {
+  if (buffer.length < 12) return null;
+  const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  const isPng =
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47;
+  const isWebp =
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+
+  const detected = isJpeg ? 'image/jpeg' : isPng ? 'image/png' : isWebp ? 'image/webp' : null;
+  if (!detected) return null;
+
+  if (declaredMime) {
+    const normalizedDeclared = declaredMime.toLowerCase() === 'image/jpg' ? 'image/jpeg' : declaredMime.toLowerCase();
+    if (normalizedDeclared !== detected) {
+      return null;
+    }
+  }
+  return detected;
+}
+
+function loadAndValidateImage(
+  imageUrl: string,
+  requestId: string
+): { mimeType: string; data: string; byteLength: number } {
+  const trimmed = imageUrl.trim();
+  if (!trimmed) {
+    throw new AiPhotoAnalysisError({
+      message: 'Empty image reference.',
+      userMessage: 'No readable image was provided. Upload a JPG, JPEG, PNG, or WEBP photo.',
+      httpStatus: 400,
+      failureStage: 'IMAGE_VALIDATION_FAILED',
+      requestId,
+    });
+  }
+
+  if (trimmed.startsWith('data:')) {
+    const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([\s\S]+)$/i.exec(trimmed);
+    if (!match) {
+      throw new AiPhotoAnalysisError({
+        message: 'Unsupported data URL format or MIME type.',
+        userMessage: 'Only JPG, JPEG, PNG, and WEBP image uploads are supported.',
+        httpStatus: 400,
+        failureStage: 'IMAGE_VALIDATION_FAILED',
+        requestId,
+      });
+    }
+    const declaredMime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+    const cleanedBase64 = match[2].replace(/\s+/g, '');
+    if (!cleanedBase64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanedBase64)) {
+      throw new AiPhotoAnalysisError({
+        message: 'Malformed Base64 image payload.',
+        userMessage: 'The uploaded image data appears corrupted. Please re-upload the photograph.',
+        httpStatus: 422,
+        failureStage: 'IMAGE_PROCESSING_FAILED',
+        requestId,
+      });
+    }
+    const buffer = Buffer.from(cleanedBase64, 'base64');
+    if (buffer.length === 0) {
+      throw new AiPhotoAnalysisError({
+        message: 'Decoded image buffer is empty.',
+        userMessage: 'The uploaded image file is empty. Please choose another photograph.',
+        httpStatus: 422,
+        failureStage: 'IMAGE_VALIDATION_FAILED',
+        requestId,
+      });
+    }
+    if (buffer.length > MAX_IMAGE_BYTES) {
+      throw new AiPhotoAnalysisError({
+        message: `Image exceeds max size (${buffer.length} bytes).`,
+        userMessage: 'Image exceeds the 5 MB size limit.',
+        httpStatus: 400,
+        failureStage: 'IMAGE_VALIDATION_FAILED',
+        requestId,
+      });
+    }
+    const verifiedMime = verifyImageMagicBytes(buffer, declaredMime);
+    if (!verifiedMime) {
+      throw new AiPhotoAnalysisError({
+        message: 'Image magic bytes do not match declared MIME type.',
+        userMessage: 'Image file appears corrupted or does not match a valid JPG, PNG, or WEBP image.',
+        httpStatus: 422,
+        failureStage: 'IMAGE_VALIDATION_FAILED',
+        requestId,
+      });
+    }
+    return { mimeType: verifiedMime, data: buffer.toString('base64'), byteLength: buffer.length };
+  }
+
+  let filePath: string | null = null;
+  if (trimmed.startsWith('/uploads/')) {
+    filePath = resolveSafeUploadPath(trimmed.replace('/uploads/', ''));
+  } else if (trimmed.startsWith('/src/assets/images/')) {
+    const cleanName = path.basename(trimmed);
+    const baseDir = path.resolve(process.cwd(), 'src', 'assets', 'images');
+    const resolved = path.resolve(baseDir, cleanName);
+    if (resolved.startsWith(baseDir + path.sep)) {
+      filePath = resolved;
+    }
+  } else if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+    filePath = resolveSafeUploadPath(trimmed);
+  }
+
+  if (!filePath || !fs.existsSync(filePath)) {
+    throw new AiPhotoAnalysisError({
+      message: `Image file not found on server for path reference.`,
+      userMessage: 'The uploaded photograph could not be located on the server. Please upload it again.',
+      httpStatus: 404,
+      failureStage: 'IMAGE_PROCESSING_FAILED',
+      requestId,
+    });
+  }
+
+  const stat = fs.statSync(filePath);
+  if (stat.size === 0) {
+    throw new AiPhotoAnalysisError({
+      message: 'Image file on disk is empty (0 bytes).',
+      userMessage: 'The uploaded image file is empty. Please choose another photograph.',
+      httpStatus: 422,
+      failureStage: 'IMAGE_VALIDATION_FAILED',
+      requestId,
+    });
+  }
+  if (stat.size > MAX_IMAGE_BYTES) {
+    throw new AiPhotoAnalysisError({
+      message: `Image file exceeds max size (${stat.size} bytes).`,
+      userMessage: 'Image exceeds the 5 MB size limit.',
+      httpStatus: 400,
+      failureStage: 'IMAGE_VALIDATION_FAILED',
+      requestId,
+    });
+  }
+
+  const buffer = fs.readFileSync(filePath);
+  const ext = path.extname(filePath).toLowerCase();
+  const expectedMime =
+    ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : undefined;
+  const verifiedMime = verifyImageMagicBytes(buffer, expectedMime);
+  if (!verifiedMime) {
+    throw new AiPhotoAnalysisError({
+      message: 'Image file on disk failed magic-byte verification.',
+      userMessage: 'Image file appears corrupted or is not a valid JPG, PNG, or WEBP photograph.',
+      httpStatus: 422,
+      failureStage: 'IMAGE_VALIDATION_FAILED',
+      requestId,
+    });
+  }
+
+  return { mimeType: verifiedMime, data: buffer.toString('base64'), byteLength: buffer.length };
+}
+
 function loadLocalImageAsBase64(imageUrl: string): { mimeType: string; data: string } | null {
   try {
-    if (imageUrl.startsWith('data:image/')) {
-      const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(imageUrl.trim());
-      if (match) {
-        const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
-        return { mimeType, data: match[2] };
-      }
-    }
-    let filePath: string | null = null;
-    if (imageUrl.startsWith('/uploads/')) {
-      filePath = resolveSafeUploadPath(imageUrl.replace('/uploads/', ''));
-    } else if (imageUrl.startsWith('/src/assets/images/')) {
-      const cleanName = path.basename(imageUrl);
-      const baseDir = path.resolve(process.cwd(), 'src', 'assets', 'images');
-      const resolved = path.resolve(baseDir, cleanName);
-      if (resolved.startsWith(baseDir + path.sep)) {
-        filePath = resolved;
-      }
-    } else if (!imageUrl.startsWith('http')) {
-      filePath = resolveSafeUploadPath(imageUrl);
-    }
-    if (!filePath || !fs.existsSync(filePath)) return null;
-    const ext = path.extname(filePath).toLowerCase();
-    const mimeType =
-      ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
-    const data = fs.readFileSync(filePath).toString('base64');
-    return { mimeType, data };
+    const loaded = loadAndValidateImage(imageUrl, 'internal');
+    return { mimeType: loaded.mimeType, data: loaded.data };
   } catch {
     return null;
   }
 }
 
-function normalizeExtractedCategory(rawCategory?: string): ItemCategory {
+function normalizeExtractedCategory(rawCategory?: string | null): ItemCategory {
   if (!rawCategory) return 'Other';
   const clean = rawCategory.trim().toLowerCase();
   const exact = ITEM_CATEGORIES.find((c) => c.toLowerCase() === clean);
@@ -76,7 +291,17 @@ function normalizeExtractedCategory(rawCategory?: string): ItemCategory {
   if (clean.includes('bag') || clean.includes('wallet') || clean.includes('backpack') || clean.includes('purse')) {
     return 'Bags & Wallets';
   }
-  if (clean.includes('electron') || clean.includes('laptop') || clean.includes('phone') || clean.includes('headphone') || clean.includes('camera')) {
+  if (
+    clean.includes('electron') ||
+    clean.includes('laptop') ||
+    clean.includes('phone') ||
+    clean.includes('smartphone') ||
+    clean.includes('headphone') ||
+    clean.includes('earbud') ||
+    clean.includes('camera') ||
+    clean.includes('tablet') ||
+    clean.includes('charger')
+  ) {
     return 'Electronics';
   }
   if (clean.includes('doc') || clean.includes('id') || clean.includes('passport') || clean.includes('card')) {
@@ -90,45 +315,212 @@ function normalizeExtractedCategory(rawCategory?: string): ItemCategory {
   }
   if (clean.includes('key')) return 'Keys';
   if (clean.includes('book') || clean.includes('notebook')) return 'Books';
-  if (clean.includes('accessor') || clean.includes('watch') || clean.includes('glasses')) return 'Accessories';
+  if (clean.includes('accessor') || clean.includes('watch') || clean.includes('glasses') || clean.includes('sunglass')) {
+    return 'Accessories';
+  }
   if (clean.includes('personal') || clean.includes('bottle')) return 'Personal Belongings';
   return 'Other';
 }
 
-export async function extractItemDetailsFromPhotos(imageUrls: string[]): Promise<AiPhotoExtractionResult> {
-  const validImages = imageUrls
-    .slice(0, 2)
-    .map((url) => ({ url, loaded: loadLocalImageAsBase64(url) }))
-    .filter((entry): entry is { url: string; loaded: { mimeType: string; data: string } } => Boolean(entry.loaded));
+const cleanNullableStr = z
+  .union([z.string(), z.null(), z.undefined()])
+  .transform((v) => {
+    if (v === null || v === undefined) return '';
+    const trimmed = v.trim();
+    if (trimmed.toLowerCase() === 'null') return '';
+    return trimmed;
+  });
 
-  const now = new Date().toISOString();
-  const emptyFallback: AiPhotoExtractionResult = {
-    itemName: '',
-    category: 'Other',
-    brand: 'Unknown',
-    primaryColor: '',
-    secondaryColor: 'None',
-    itemType: '',
-    modelInfo: 'Unknown',
-    shape: '',
-    material: '',
-    distinctiveFeatures: '',
-    accessories: [],
-    visibleDamage: '',
-    visibleText: '',
-    suggestedDescription: '',
-    aiSource: 'heuristic-fallback',
-    analyzedAt: now,
-    cached: false,
-    rateLimited: false,
-  };
+const geminiPhotoResponseSchema = z.object({
+  itemName: cleanNullableStr,
+  category: cleanNullableStr,
+  brand: cleanNullableStr,
+  primaryColor: cleanNullableStr,
+  secondaryColor: cleanNullableStr,
+  itemType: cleanNullableStr,
+  modelInfo: cleanNullableStr,
+  shape: cleanNullableStr,
+  material: cleanNullableStr,
+  distinctiveFeatures: cleanNullableStr,
+  accessories: z
+    .union([z.array(z.string()), z.null(), z.undefined()])
+    .transform((arr) =>
+      Array.isArray(arr) ? arr.map((s) => s.trim()).filter(Boolean) : []
+    ),
+  visibleDamage: cleanNullableStr,
+  visibleText: cleanNullableStr,
+  suggestedDescription: cleanNullableStr,
+});
+
+export function parseGeminiJsonPayload(rawText: string): unknown {
+  let cleaned = rawText.trim();
+  cleaned = cleaned
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+    }
+    throw new Error('Malformed JSON payload in Gemini response.');
+  }
+}
+
+function classifyGeminiApiError(err: unknown, requestId: string): AiPhotoAnalysisError {
+  if (err instanceof AiPhotoAnalysisError) return err;
+
+  const rawMsg = err instanceof Error ? err.message : String(err);
+  const lower = rawMsg.toLowerCase();
+  const statusMatch = /\b(400|401|403|404|429|500|502|503|504)\b/.exec(rawMsg);
+  const code = statusMatch ? Number(statusMatch[1]) : 0;
+
+  if (
+    code === 401 ||
+    code === 403 ||
+    lower.includes('api_key_invalid') ||
+    lower.includes('api key not valid') ||
+    lower.includes('permission_denied') ||
+    lower.includes('unauthorized')
+  ) {
+    return new AiPhotoAnalysisError({
+      message: `Gemini auth failure: ${rawMsg}`,
+      userMessage: 'Unable to analyze this image because AI authentication failed. Please check the configured API key.',
+      httpStatus: 502,
+      failureStage: 'AI_AUTHENTICATION_FAILED',
+      requestId,
+    });
+  }
+
+  if (code === 404 || lower.includes('not_found') || lower.includes('model') && lower.includes('not found')) {
+    return new AiPhotoAnalysisError({
+      message: `Gemini model unavailable: ${rawMsg}`,
+      userMessage: 'Unable to analyze this image because the configured vision model is unavailable.',
+      httpStatus: 502,
+      failureStage: 'AI_MODEL_UNAVAILABLE',
+      requestId,
+    });
+  }
+
+  if (code === 429 || lower.includes('resource_exhausted') || lower.includes('quota') || lower.includes('rate limit')) {
+    return new AiPhotoAnalysisError({
+      message: `Gemini rate limited: ${rawMsg}`,
+      userMessage: 'AI image analysis is temporarily rate-limited. Please wait a moment and retry.',
+      httpStatus: 429,
+      failureStage: 'AI_RATE_LIMITED',
+      requestId,
+      rateLimited: true,
+    });
+  }
+
+  if (lower.includes('timeout') || lower.includes('timed out') || lower.includes('aborted') || code === 504) {
+    return new AiPhotoAnalysisError({
+      message: `Gemini request timed out: ${rawMsg}`,
+      userMessage: 'Unable to analyze this image because the AI service timed out. Please try again.',
+      httpStatus: 504,
+      failureStage: 'AI_REQUEST_FAILED',
+      requestId,
+      diagnosticDetail: rawMsg.slice(0, 200),
+    });
+  }
+
+  if (
+    code === 503 ||
+    lower.includes('unavailable') ||
+    lower.includes('high demand') ||
+    lower.includes('overloaded')
+  ) {
+    const sanitized = rawMsg
+      .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED_KEY]')
+      .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+      .slice(0, 260);
+    return new AiPhotoAnalysisError({
+      message: `Gemini temporarily unavailable (503): ${sanitized}`,
+      userMessage: 'AI vision service is temporarily experiencing high demand. Please try again in a moment.',
+      httpStatus: 503,
+      failureStage: 'AI_MODEL_UNAVAILABLE',
+      requestId,
+      diagnosticDetail: sanitized,
+    });
+  }
+
+  const sanitizedDetail = rawMsg
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED_KEY]')
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+    .slice(0, 260);
+
+  return new AiPhotoAnalysisError({
+    message: `Gemini request failed: ${sanitizedDetail}`,
+    userMessage: 'Unable to analyze this image. Please try again.',
+    httpStatus: 502,
+    failureStage: 'AI_REQUEST_FAILED',
+    requestId,
+    diagnosticDetail: sanitizedDetail,
+  });
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function extractItemDetailsFromPhotos(
+  imageUrls: string[],
+  options: { bypassCache?: boolean; requestId?: string } = {}
+): Promise<AiPhotoExtractionResult> {
+  const requestId = options.requestId || crypto.randomUUID().slice(0, 8);
+  const startTime = Date.now();
+
+  logAiStage(requestId, 'IMAGE_PROCESSING_STARTED', {
+    imageCount: imageUrls.length,
+    bypassCache: Boolean(options.bypassCache),
+  });
+
+  const validImages: Array<{ url: string; loaded: { mimeType: string; data: string; byteLength: number } }> = [];
+  for (const url of imageUrls.slice(0, 2)) {
+    try {
+      const loaded = loadAndValidateImage(url, requestId);
+      validImages.push({ url, loaded });
+    } catch (err) {
+      const mapped = classifyGeminiApiError(err, requestId);
+      logAiStage(requestId, mapped.failureStage, {
+        error: mapped.message,
+        httpStatus: mapped.httpStatus,
+      });
+      throw mapped;
+    }
+  }
 
   if (validImages.length === 0) {
-    return {
-      ...emptyFallback,
-      statusNote: 'No readable photograph provided. Enter item details manually.',
-    };
+    const err = new AiPhotoAnalysisError({
+      message: 'No valid images provided.',
+      userMessage: 'Please upload at least one valid JPG, JPEG, PNG, or WEBP image.',
+      httpStatus: 400,
+      failureStage: 'IMAGE_VALIDATION_FAILED',
+      requestId,
+    });
+    logAiStage(requestId, err.failureStage, { error: err.message });
+    throw err;
   }
+
+  logAiStage(requestId, 'IMAGE_PROCESSING_COMPLETED', {
+    imageCount: validImages.length,
+    mimeTypes: validImages.map((i) => i.loaded.mimeType),
+    byteSizes: validImages.map((i) => i.loaded.byteLength),
+  });
 
   const hash = crypto.createHash('sha256');
   for (const img of validImages) {
@@ -136,144 +528,272 @@ export async function extractItemDetailsFromPhotos(imageUrls: string[]): Promise
   }
   const imageHash = hash.digest('hex');
 
-  const cachedRow = db.prepare('SELECT result_json FROM ai_analysis_cache WHERE image_hash = ?').get(imageHash);
-  if (cachedRow && cachedRow.result_json) {
-    try {
-      const parsed = JSON.parse(String(cachedRow.result_json)) as AiPhotoExtractionResult;
-      return { ...parsed, cached: true };
-    } catch {
-      // Ignore corrupt cache row and recompute
+  if (!options.bypassCache) {
+    const cachedRow = db.prepare('SELECT result_json FROM ai_analysis_cache WHERE image_hash = ?').get(imageHash);
+    if (cachedRow && cachedRow.result_json) {
+      try {
+        const parsed = JSON.parse(String(cachedRow.result_json)) as AiPhotoExtractionResult;
+        if (parsed.aiSource === 'gemini' && (parsed.itemName || parsed.itemType || parsed.primaryColor)) {
+          logAiStage(requestId, 'AI_ANALYSIS_COMPLETED', {
+            cached: true,
+            durationMs: Date.now() - startTime,
+            category: parsed.category,
+          });
+          return { ...parsed, cached: true, requestId };
+        }
+      } catch {
+        // Ignore corrupt cache row and recompute
+      }
     }
   }
 
   const ai = getGeminiClient();
   if (!ai) {
-    return {
-      ...emptyFallback,
-      statusNote: 'AI photo extraction service is not configured. Please enter the visible item details manually.',
-    };
+    const err = new AiPhotoAnalysisError({
+      message: 'GEMINI_API_KEY is missing or unconfigured on the server.',
+      userMessage: 'AI image analysis is not configured on the server.',
+      httpStatus: 503,
+      failureStage: 'AI_AUTHENTICATION_FAILED',
+      requestId,
+    });
+    logAiStage(requestId, err.failureStage, { error: err.message });
+    throw err;
   }
 
-  try {
-    const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = validImages.map(
-      (img) => ({ inlineData: img.loaded })
-    );
-
-    parts.push({
-      text: [
-        'Inspect the uploaded lost-item photograph(s) carefully and extract ONLY clearly observable visual attributes.',
-        `Choose category strictly from: ${ITEM_CATEGORIES.join(', ')}.`,
-        'CRITICAL ACCURACY RULES:',
-        '- NEVER invent or guess a brand or model if no logo, wordmark, or unmistakable design signature is visible; return "Unknown".',
-        '- Return "None" for secondaryColor if only one color is visible.',
-        '- Return concise, factual values for itemName (e.g. "Matte Black Over-Ear Headphones"), itemType, primaryColor, secondaryColor, shape, material, distinctiveFeatures, visibleDamage, visibleText.',
-        '- Generate a brief factual suggestedDescription summarizing what is visible in the photo (this is an optional helper draft for the owner).',
-      ].join('\n'),
-    });
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: { parts },
-      config: {
-        systemInstruction:
-          'You are an accurate visual lost-and-found analyst. Return strictly factual JSON describing only what is visibly present in the image(s). When uncertain about brand or model, output "Unknown".',
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            itemName: { type: Type.STRING },
-            category: { type: Type.STRING },
-            brand: { type: Type.STRING },
-            primaryColor: { type: Type.STRING },
-            secondaryColor: { type: Type.STRING },
-            itemType: { type: Type.STRING },
-            modelInfo: { type: Type.STRING },
-            shape: { type: Type.STRING },
-            material: { type: Type.STRING },
-            distinctiveFeatures: { type: Type.STRING },
-            accessories: { type: Type.ARRAY, items: { type: Type.STRING } },
-            visibleDamage: { type: Type.STRING },
-            visibleText: { type: Type.STRING },
-            suggestedDescription: { type: Type.STRING },
-          },
-          required: [
-            'itemName',
-            'category',
-            'brand',
-            'primaryColor',
-            'secondaryColor',
-            'itemType',
-            'modelInfo',
-            'shape',
-            'material',
-            'distinctiveFeatures',
-            'accessories',
-            'visibleDamage',
-            'visibleText',
-            'suggestedDescription',
-          ],
-        },
+  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = validImages.map(
+    (img) => ({
+      inlineData: {
+        mimeType: img.loaded.mimeType,
+        data: img.loaded.data,
       },
+    })
+  );
+
+  parts.push({
+    text: [
+      'Inspect the uploaded lost-item photograph(s) carefully and extract ONLY clearly observable visual attributes.',
+      `Choose category strictly from: ${ITEM_CATEGORIES.join(', ')}.`,
+      'CRITICAL ACCURACY RULES:',
+      '- NEVER invent or guess a brand or model if no logo, wordmark, or unmistakable design signature is visible; return "Unknown".',
+      '- Return "None" for secondaryColor if only one color is visible.',
+      '- Return concise, factual values for itemName (e.g. "Black Over-Ear Wireless Headphones", "Black Smartphone"), itemType, primaryColor, secondaryColor, shape, material, distinctiveFeatures, visibleDamage, visibleText.',
+      '- Generate a brief factual suggestedDescription summarizing what is visible in the photo.',
+    ].join('\n'),
+  });
+
+  const modelCandidates: Array<{
+    model: string;
+    useLowThinking: boolean;
+    backoffMs: number;
+    timeoutMs: number;
+  }> = [
+    { model: GEMINI_VISION_MODEL, useLowThinking: true, backoffMs: 0, timeoutMs: PRIMARY_MODEL_TIMEOUT_MS },
+    { model: 'gemini-3.5-flash-lite', useLowThinking: false, backoffMs: 250, timeoutMs: FALLBACK_MODEL_TIMEOUT_MS },
+    { model: 'gemini-3.5-flash-lite', useLowThinking: false, backoffMs: 1200, timeoutMs: FALLBACK_MODEL_TIMEOUT_MS },
+  ];
+
+  let lastErr: unknown = null;
+  for (let idx = 0; idx < modelCandidates.length; idx++) {
+    const candidate = modelCandidates[idx];
+    if (candidate.backoffMs > 0) {
+      await new Promise((r) => setTimeout(r, candidate.backoffMs));
+    }
+
+    logAiStage(requestId, 'AI_REQUEST_SENT', {
+      attempt: idx + 1,
+      model: candidate.model,
+      imageCount: validImages.length,
+      mimeTypes: validImages.map((i) => i.loaded.mimeType),
+      byteSizes: validImages.map((i) => i.loaded.byteLength),
     });
 
-    let rawJsonText = response.text ?? '{}';
-    rawJsonText = rawJsonText.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/, '');
-    const parsed = JSON.parse(rawJsonText.trim()) as {
-      itemName?: string;
-      category?: string;
-      brand?: string;
-      primaryColor?: string;
-      secondaryColor?: string;
-      itemType?: string;
-      modelInfo?: string;
-      shape?: string;
-      material?: string;
-      distinctiveFeatures?: string;
-      accessories?: string[];
-      visibleDamage?: string;
-      visibleText?: string;
-      suggestedDescription?: string;
-    };
+    try {
+      const response = await withTimeout(
+        ai.models.generateContent({
+          model: candidate.model,
+          contents: { parts },
+          config: {
+            systemInstruction:
+              'You are an accurate visual lost-and-found analyst. Return strictly factual JSON describing only what is visibly present in the image(s). When uncertain about brand or model, output "Unknown".',
+            ...(candidate.useLowThinking ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                itemName: { type: Type.STRING },
+                category: { type: Type.STRING },
+                brand: { type: Type.STRING },
+                primaryColor: { type: Type.STRING },
+                secondaryColor: { type: Type.STRING },
+                itemType: { type: Type.STRING },
+                modelInfo: { type: Type.STRING },
+                shape: { type: Type.STRING },
+                material: { type: Type.STRING },
+                distinctiveFeatures: { type: Type.STRING },
+                accessories: { type: Type.ARRAY, items: { type: Type.STRING } },
+                visibleDamage: { type: Type.STRING },
+                visibleText: { type: Type.STRING },
+                suggestedDescription: { type: Type.STRING },
+              },
+              required: [
+                'itemName',
+                'category',
+                'brand',
+                'primaryColor',
+                'secondaryColor',
+                'itemType',
+                'modelInfo',
+                'shape',
+                'material',
+                'distinctiveFeatures',
+                'accessories',
+                'visibleDamage',
+                'visibleText',
+                'suggestedDescription',
+              ],
+            },
+          },
+        }),
+        candidate.timeoutMs,
+        `Gemini vision generateContent (${candidate.model})`
+      );
 
-    const result: AiPhotoExtractionResult = {
-      itemName: parsed.itemName?.trim() || '',
-      category: normalizeExtractedCategory(parsed.category),
-      brand: parsed.brand?.trim() || 'Unknown',
-      primaryColor: parsed.primaryColor?.trim() || '',
-      secondaryColor: parsed.secondaryColor?.trim() || 'None',
-      itemType: parsed.itemType?.trim() || '',
-      modelInfo: parsed.modelInfo?.trim() || 'Unknown',
-      shape: parsed.shape?.trim() || '',
-      material: parsed.material?.trim() || '',
-      distinctiveFeatures: parsed.distinctiveFeatures?.trim() || '',
-      accessories: Array.isArray(parsed.accessories) ? parsed.accessories : [],
-      visibleDamage: parsed.visibleDamage?.trim() || '',
-      visibleText: parsed.visibleText?.trim() || '',
-      suggestedDescription: parsed.suggestedDescription?.trim() || '',
-      aiSource: 'gemini',
-      analyzedAt: now,
-      cached: false,
-      rateLimited: false,
-      statusNote: 'AI visual analysis completed. Review and edit any detail before continuing.',
-    };
+      const finishReason = response.candidates?.[0]?.finishReason;
+      const rawText = (response.text ?? '').trim();
 
-    db.prepare(
-      'INSERT OR REPLACE INTO ai_analysis_cache (image_hash, result_json, created_at) VALUES (?, ?, ?)'
-    ).run(imageHash, JSON.stringify(result), now);
+      logAiStage(requestId, 'AI_RESPONSE_RECEIVED', {
+        attempt: idx + 1,
+        model: candidate.model,
+        durationMs: Date.now() - startTime,
+        finishReason: finishReason ?? 'UNKNOWN',
+        textLength: rawText.length,
+      });
 
-    return result;
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const rateLimited = message.includes('429') || message.toLowerCase().includes('quota') || message.toLowerCase().includes('rate');
-    console.warn('Gemini photo auto-fill failed, returning honest fallback:', err);
-    return {
-      ...emptyFallback,
-      rateLimited,
-      statusNote: rateLimited
-        ? 'AI image analysis is temporarily rate-limited. You can fill in the item details manually or retry shortly.'
-        : 'AI image analysis was temporarily unavailable. Enter your item details manually to continue.',
-    };
+      if (!rawText) {
+        const emptyErr = new AiPhotoAnalysisError({
+          message: `Gemini returned an empty response (finishReason=${String(finishReason ?? 'none')}).`,
+          userMessage: 'Unable to analyze this image because the AI returned an empty response. Please try again.',
+          httpStatus: 502,
+          failureStage: 'AI_RESPONSE_EMPTY',
+          requestId,
+        });
+        logAiStage(requestId, emptyErr.failureStage, { finishReason, model: candidate.model });
+        throw emptyErr;
+      }
+
+      let parsedJson: unknown;
+      try {
+        parsedJson = parseGeminiJsonPayload(rawText);
+      } catch (parseErr) {
+        const err = new AiPhotoAnalysisError({
+          message: `Failed to parse Gemini JSON output: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`,
+          userMessage: 'Unable to analyze this image due to an unexpected AI response format. Please try again.',
+          httpStatus: 502,
+          failureStage: 'AI_RESPONSE_PARSE_FAILED',
+          requestId,
+        });
+        logAiStage(requestId, err.failureStage, { error: err.message, model: candidate.model });
+        throw err;
+      }
+
+      logAiStage(requestId, 'AI_RESPONSE_PARSED', { attempt: idx + 1, model: candidate.model });
+
+      const validated = geminiPhotoResponseSchema.safeParse(parsedJson);
+      if (!validated.success) {
+        const err = new AiPhotoAnalysisError({
+          message: `Gemini response failed schema validation: ${validated.error.issues[0]?.message ?? 'Invalid schema'}`,
+          userMessage: 'Unable to analyze this image due to incomplete AI attributes. Please try again.',
+          httpStatus: 502,
+          failureStage: 'AI_RESPONSE_PARSE_FAILED',
+          requestId,
+        });
+        logAiStage(requestId, err.failureStage, { error: err.message, model: candidate.model });
+        throw err;
+      }
+
+      const d = validated.data;
+      if (!d.itemName && !d.itemType && !d.primaryColor) {
+        const err = new AiPhotoAnalysisError({
+          message: 'Gemini returned empty object attributes.',
+          userMessage: 'Could not identify item details from this image. Try a clearer photograph.',
+          httpStatus: 422,
+          failureStage: 'AI_RESPONSE_EMPTY',
+          requestId,
+        });
+        logAiStage(requestId, err.failureStage, { error: err.message, model: candidate.model });
+        throw err;
+      }
+
+      logAiStage(requestId, 'AI_RESPONSE_VALIDATED', {
+        model: candidate.model,
+        category: normalizeExtractedCategory(d.category),
+        hasItemName: Boolean(d.itemName),
+        hasPrimaryColor: Boolean(d.primaryColor),
+      });
+
+      const now = new Date().toISOString();
+      const result: AiPhotoExtractionResult = {
+        itemName: d.itemName || d.itemType || '',
+        category: normalizeExtractedCategory(d.category),
+        brand: d.brand || 'Unknown',
+        primaryColor: d.primaryColor || '',
+        secondaryColor: d.secondaryColor || 'None',
+        itemType: d.itemType || '',
+        modelInfo: d.modelInfo || 'Unknown',
+        shape: d.shape || '',
+        material: d.material || '',
+        distinctiveFeatures: d.distinctiveFeatures || '',
+        accessories: d.accessories,
+        visibleDamage: d.visibleDamage || '',
+        visibleText: d.visibleText || '',
+        suggestedDescription: d.suggestedDescription || '',
+        aiSource: 'gemini',
+        analyzedAt: now,
+        cached: false,
+        rateLimited: false,
+        requestId,
+        statusNote: 'AI analysis completed. Please review the suggested details.',
+      };
+
+      db.prepare(
+        'INSERT OR REPLACE INTO ai_analysis_cache (image_hash, result_json, created_at) VALUES (?, ?, ?)'
+      ).run(imageHash, JSON.stringify(result), now);
+
+      logAiStage(requestId, 'AI_ANALYSIS_COMPLETED', {
+        model: candidate.model,
+        durationMs: Date.now() - startTime,
+        cached: false,
+        category: result.category,
+      });
+
+      return result;
+    } catch (err) {
+      lastErr = err;
+      const classified = classifyGeminiApiError(err, requestId);
+      const isRetryable =
+        classified.failureStage === 'AI_MODEL_UNAVAILABLE' ||
+        classified.failureStage === 'AI_REQUEST_FAILED';
+      if (idx < modelCandidates.length - 1 && isRetryable) {
+        logAiStage(requestId, 'AI_REQUEST_RETRY', {
+          attempt: idx + 1,
+          failedModel: candidate.model,
+          nextModel: modelCandidates[idx + 1].model,
+          error: classified.message,
+        });
+        continue;
+      }
+      logAiStage(requestId, classified.failureStage, {
+        attempt: idx + 1,
+        model: candidate.model,
+        durationMs: Date.now() - startTime,
+        httpStatus: classified.httpStatus,
+        error: classified.message,
+      });
+      throw classified;
+    }
   }
+
+  throw classifyGeminiApiError(lastErr, requestId);
 }
 
 export async function analyzeItemWithGemini(input: {
@@ -338,50 +858,69 @@ export async function analyzeItemWithGemini(input: {
       ].join('\n'),
     });
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: { parts },
-      config: {
-        systemInstruction:
-          'You are a forensic lost-and-found analyst. Return strictly factual structured JSON. If an attribute cannot be determined confidently, return "unknown" or an empty list.',
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            objectCategory: { type: Type.STRING },
-            objectType: { type: Type.STRING },
-            brand: { type: Type.STRING },
-            mainColor: { type: Type.STRING },
-            secondaryColor: { type: Type.STRING },
-            shape: { type: Type.STRING },
-            material: { type: Type.STRING },
-            visibleText: { type: Type.STRING },
-            distinctiveCharacteristics: { type: Type.ARRAY, items: { type: Type.STRING } },
-            accessories: { type: Type.ARRAY, items: { type: Type.STRING } },
-            visibleDamage: { type: Type.STRING },
-            uniqueIdentifiers: { type: Type.STRING },
-            summary: { type: Type.STRING },
-          },
-          required: [
-            'objectCategory',
-            'objectType',
-            'brand',
-            'mainColor',
-            'secondaryColor',
-            'shape',
-            'material',
-            'visibleText',
-            'distinctiveCharacteristics',
-            'accessories',
-            'visibleDamage',
-            'uniqueIdentifiers',
-            'summary',
-          ],
-        },
-      },
-    });
+    let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
+    for (const model of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
+      try {
+        response = await withTimeout(
+          ai.models.generateContent({
+            model,
+            contents: { parts },
+            config: {
+              systemInstruction:
+                'You are a forensic lost-and-found analyst. Return strictly factual structured JSON. If an attribute cannot be determined confidently, return "unknown" or an empty list.',
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  objectCategory: { type: Type.STRING },
+                  objectType: { type: Type.STRING },
+                  brand: { type: Type.STRING },
+                  mainColor: { type: Type.STRING },
+                  secondaryColor: { type: Type.STRING },
+                  shape: { type: Type.STRING },
+                  material: { type: Type.STRING },
+                  visibleText: { type: Type.STRING },
+                  distinctiveCharacteristics: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  accessories: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  visibleDamage: { type: Type.STRING },
+                  uniqueIdentifiers: { type: Type.STRING },
+                  summary: { type: Type.STRING },
+                },
+                required: [
+                  'objectCategory',
+                  'objectType',
+                  'brand',
+                  'mainColor',
+                  'secondaryColor',
+                  'shape',
+                  'material',
+                  'visibleText',
+                  'distinctiveCharacteristics',
+                  'accessories',
+                  'visibleDamage',
+                  'uniqueIdentifiers',
+                  'summary',
+                ],
+              },
+            },
+          }),
+          model === 'gemini-4-hydrogen' ? PRIMARY_MODEL_TIMEOUT_MS : FALLBACK_MODEL_TIMEOUT_MS,
+          `analyzeItemWithGemini (${model})`
+        );
+        break;
+      } catch (modelErr) {
+        const msg = modelErr instanceof Error ? modelErr.message.toLowerCase() : String(modelErr).toLowerCase();
+        if (
+          model === 'gemini-4-hydrogen' &&
+          (msg.includes('503') || msg.includes('unavailable') || msg.includes('timed out') || msg.includes('timeout'))
+        ) {
+          continue;
+        }
+        throw modelErr;
+      }
+    }
 
-    let rawJsonText2 = response.text ?? '{}';
+    let rawJsonText2 = response?.text ?? '{}';
     rawJsonText2 = rawJsonText2.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/, '');
     const parsed = JSON.parse(rawJsonText2.trim()) as Omit<
       AiAnalysisResult,

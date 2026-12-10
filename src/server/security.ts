@@ -249,12 +249,16 @@ if (!fs.existsSync(UPLOADS_DIR)) {
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 export function validateAndSaveBase64Image(dataUrl: string): { url: string; mimeType: string } {
-  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl.trim());
+  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([\s\S]+)$/i.exec(dataUrl.trim());
   if (!match) {
     throw new Error('Only JPG, JPEG, PNG, and WEBP image uploads are supported.');
   }
   const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
-  const buffer = Buffer.from(match[2], 'base64');
+  const cleanB64 = match[2].replace(/\s+/g, '');
+  if (!cleanB64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanB64)) {
+    throw new Error('Uploaded image contains invalid Base64 data.');
+  }
+  const buffer = Buffer.from(cleanB64, 'base64');
 
   if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
     throw new Error('Image must be smaller than 5 MB.');

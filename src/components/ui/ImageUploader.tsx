@@ -1,82 +1,192 @@
-import React, { useRef, useState } from 'react';
-import { ImagePlus, RefreshCw, Trash2, UploadCloud } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AlertCircle, ImagePlus, RefreshCw, Trash2, UploadCloud } from 'lucide-react';
 import { apiRequest } from '../../lib/api.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
 
 interface ImageUploaderProps {
   value: string[];
   onChange: (urls: string[]) => void;
+  onUploadStateChange?: (uploading: boolean) => void;
   maxFiles?: number;
 }
 
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const ALLOWED_EXT_MIME: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+};
 
-async function compressImageToDataUrl(file: File): Promise<string> {
+function logUploadStage(stage: string, meta: Record<string, unknown> = {}) {
+  console.info(
+    JSON.stringify({
+      scope: 'AI_IMAGE_PIPELINE_CLIENT',
+      timestamp: new Date().toISOString(),
+      stage,
+      ...meta,
+    })
+  );
+}
+
+function resolveImageMime(file: File): string | null {
+  const rawType = (file.type || '').toLowerCase().trim();
+  if (rawType && ALLOWED_TYPES.has(rawType)) {
+    return rawType === 'image/jpg' ? 'image/jpeg' : rawType;
+  }
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  if (!rawType && ALLOWED_EXT_MIME[ext]) {
+    return ALLOWED_EXT_MIME[ext];
+  }
+  return null;
+}
+
+async function compressImageToDataUrl(file: File, resolvedMime: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Failed to read image file.'));
     reader.onload = () => {
-      const result = String(reader.result);
+      const result = String(reader.result || '');
+      if (!result.startsWith('data:image/')) {
+        reject(new Error('Failed to encode image as Base64 data URL.'));
+        return;
+      }
       if (file.size <= 450 * 1024) {
         resolve(result);
         return;
       }
       const img = new Image();
       img.onload = () => {
-        const maxDim = 1280;
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          const ratio = Math.min(maxDim / width, maxDim / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
+        try {
+          const maxDim = 1280;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            const ratio = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(result);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const outMime =
+            resolvedMime === 'image/png'
+              ? 'image/png'
+              : resolvedMime === 'image/webp'
+                ? 'image/webp'
+                : 'image/jpeg';
+          resolve(canvas.toDataURL(outMime, 0.84));
+        } catch {
           resolve(result);
-          return;
         }
-        ctx.drawImage(img, 0, 0, width, height);
-        const outMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-        resolve(canvas.toDataURL(outMime, 0.84));
       };
-      img.onerror = () => resolve(result);
+      img.onerror = () => reject(new Error('Selected file is corrupted or cannot be decoded as an image.'));
       img.src = result;
     };
     reader.readAsDataURL(file);
   });
 }
 
-export function ImageUploader({ value, onChange, maxFiles = 2 }: ImageUploaderProps) {
+export function ImageUploader({
+  value,
+  onChange,
+  onUploadStateChange,
+  maxFiles = 2,
+}: ImageUploaderProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const [replaceIndex, setReplaceIndex] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [pendingPreviewUrls, setPendingPreviewUrls] = useState<string[]>([]);
   const { pushToast } = useAuth();
 
-  const uploadSingleFile = async (file: File): Promise<string | null> => {
-    if (!ALLOWED_TYPES.has(file.type.toLowerCase())) {
-      pushToast('error', `${file.name}: Only JPG, JPEG, PNG, and WEBP images are allowed.`);
-      return null;
+  useEffect(() => {
+    onUploadStateChange?.(uploading);
+  }, [uploading, onUploadStateChange]);
+
+  useEffect(() => {
+    return () => {
+      for (const p of pendingPreviewUrls) {
+        URL.revokeObjectURL(p);
+      }
+    };
+  }, [pendingPreviewUrls]);
+
+  const validateFile = (file: File): { valid: boolean; mimeType?: string; error?: string } => {
+    logUploadStage('IMAGE_SELECTED', {
+      fileName: file.name,
+      fileType: file.type || 'unknown',
+      fileSize: file.size,
+    });
+
+    const mimeType = resolveImageMime(file);
+    if (!mimeType) {
+      const msg = `${file.name}: Only JPG, JPEG, PNG, and WEBP images are allowed.`;
+      logUploadStage('IMAGE_VALIDATION_FAILED', { fileName: file.name, reason: 'unsupported_type' });
+      return { valid: false, error: msg };
+    }
+    if (file.size === 0) {
+      const msg = `${file.name}: Image file is empty (0 bytes).`;
+      logUploadStage('IMAGE_VALIDATION_FAILED', { fileName: file.name, reason: 'empty_file' });
+      return { valid: false, error: msg };
     }
     if (file.size > 5 * 1024 * 1024) {
-      pushToast('error', `${file.name} exceeds the 5 MB file size limit.`);
+      const msg = `${file.name}: Exceeds the 5 MB file size limit.`;
+      logUploadStage('IMAGE_VALIDATION_FAILED', { fileName: file.name, reason: 'file_too_large' });
+      return { valid: false, error: msg };
+    }
+
+    logUploadStage('IMAGE_VALIDATED', { fileName: file.name, mimeType, fileSize: file.size });
+    return { valid: true, mimeType };
+  };
+
+  const uploadSingleFile = async (file: File): Promise<string | null> => {
+    const check = validateFile(file);
+    if (!check.valid || !check.mimeType) {
+      setUploadError(check.error || 'Invalid image file.');
+      pushToast('error', check.error || 'Invalid image file.');
       return null;
     }
-    const dataUrl = await compressImageToDataUrl(file);
-    const res = await apiRequest<{ url: string }>('/api/uploads', {
-      method: 'POST',
-      body: JSON.stringify({ dataUrl }),
-    });
-    return res.url;
+
+    const localPreviewUrl = URL.createObjectURL(file);
+    setPendingPreviewUrls((prev) => [...prev, localPreviewUrl]);
+    logUploadStage('IMAGE_PREVIEW_READY', { fileName: file.name });
+
+    try {
+      logUploadStage('IMAGE_PROCESSING_STARTED', { fileName: file.name, mimeType: check.mimeType });
+      const dataUrl = await compressImageToDataUrl(file, check.mimeType);
+      logUploadStage('IMAGE_PROCESSING_COMPLETED', {
+        fileName: file.name,
+        mimeType: check.mimeType,
+        encodedLength: dataUrl.length,
+      });
+
+      const res = await apiRequest<{ url: string; mimeType: string }>('/api/uploads', {
+        method: 'POST',
+        body: JSON.stringify({ dataUrl }),
+      });
+      return res.url;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to process or upload image.';
+      logUploadStage('IMAGE_PROCESSING_FAILED', { fileName: file.name, error: msg });
+      throw err;
+    } finally {
+      URL.revokeObjectURL(localPreviewUrl);
+      setPendingPreviewUrls((prev) => prev.filter((u) => u !== localPreviewUrl));
+    }
   };
 
   const processFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    setUploadError(null);
     const remainingSlots = maxFiles - value.length;
     if (remainingSlots <= 0) {
       pushToast('info', `Maximum of ${maxFiles} photographs reached.`);
@@ -87,19 +197,27 @@ export function ImageUploader({ value, onChange, maxFiles = 2 }: ImageUploaderPr
     setUploading(true);
     setProgressPct(15);
     const nextUrls = [...value];
+    let uploadedAny = false;
 
     for (let i = 0; i < selected.length; i++) {
       try {
         const uploadedUrl = await uploadSingleFile(selected[i]);
-        if (uploadedUrl) nextUrls.push(uploadedUrl);
+        if (uploadedUrl) {
+          nextUrls.push(uploadedUrl);
+          uploadedAny = true;
+        }
       } catch (err) {
-        pushToast('error', err instanceof Error ? err.message : 'Could not upload image.');
+        const msg = err instanceof Error ? err.message : 'Could not upload image.';
+        setUploadError(msg);
+        pushToast('error', msg);
       } finally {
         setProgressPct(Math.round(((i + 1) / selected.length) * 100));
       }
     }
 
-    onChange(nextUrls);
+    if (uploadedAny) {
+      onChange(nextUrls);
+    }
     setUploading(false);
     setProgressPct(0);
     if (inputRef.current) inputRef.current.value = '';
@@ -107,6 +225,7 @@ export function ImageUploader({ value, onChange, maxFiles = 2 }: ImageUploaderPr
 
   const handleReplaceFile = async (files: FileList | null) => {
     if (!files || files.length === 0 || replaceIndex === null) return;
+    setUploadError(null);
     setUploading(true);
     setProgressPct(35);
     try {
@@ -118,7 +237,9 @@ export function ImageUploader({ value, onChange, maxFiles = 2 }: ImageUploaderPr
         onChange(next);
       }
     } catch (err) {
-      pushToast('error', err instanceof Error ? err.message : 'Could not replace image.');
+      const msg = err instanceof Error ? err.message : 'Could not replace image.';
+      setUploadError(msg);
+      pushToast('error', msg);
     } finally {
       setUploading(false);
       setProgressPct(0);
@@ -166,7 +287,7 @@ export function ImageUploader({ value, onChange, maxFiles = 2 }: ImageUploaderPr
         </div>
         <p className="text-sm font-semibold text-[#263442]">
           {uploading
-            ? 'Optimizing and uploading photograph...'
+            ? 'Validating and uploading photograph...'
             : 'Drag and drop item photographs here'}
         </p>
         <p className="mt-1 text-xs text-[#64717D]">
@@ -195,7 +316,17 @@ export function ImageUploader({ value, onChange, maxFiles = 2 }: ImageUploaderPr
         </button>
       </div>
 
-      {value.length > 0 && (
+      {uploadError && (
+        <div
+          role="alert"
+          className="rounded-[12px] border border-[#C86D72] bg-white px-3.5 py-2.5 text-xs text-[#8B353B] flex items-center gap-2"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{uploadError}</span>
+        </div>
+      )}
+
+      {(value.length > 0 || pendingPreviewUrls.length > 0) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {value.map((url, idx) => (
             <div
@@ -228,7 +359,10 @@ export function ImageUploader({ value, onChange, maxFiles = 2 }: ImageUploaderPr
                   <button
                     type="button"
                     disabled={uploading}
-                    onClick={() => onChange(value.filter((_, i) => i !== idx))}
+                    onClick={() => {
+                      setUploadError(null);
+                      onChange(value.filter((_, i) => i !== idx));
+                    }}
                     aria-label={`Remove photograph ${idx + 1}`}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] border border-[#C86D72]/50 bg-white text-[11px] font-semibold text-[#8B353B] hover:bg-[#C86D72]/15 cursor-pointer"
                   >
@@ -236,6 +370,21 @@ export function ImageUploader({ value, onChange, maxFiles = 2 }: ImageUploaderPr
                     <span>Remove</span>
                   </button>
                 </div>
+              </div>
+            </div>
+          ))}
+          {pendingPreviewUrls.map((previewUrl, idx) => (
+            <div
+              key={`pending-${idx}`}
+              className="relative rounded-[14px] overflow-hidden border border-[#C5CDD1] bg-white/80 shadow-xs opacity-75"
+            >
+              <img
+                src={previewUrl}
+                alt="Uploading preview"
+                className="w-full h-44 object-cover"
+              />
+              <div className="p-2.5 bg-white/90 border-t border-[#D4D8DD] text-[11px] font-semibold text-[#2E4156]">
+                Uploading image...
               </div>
             </div>
           ))}
