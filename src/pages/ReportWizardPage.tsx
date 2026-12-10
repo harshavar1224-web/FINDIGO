@@ -93,7 +93,7 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
       const friendly =
         loc.placeName && loc.placeName !== 'Selected Point'
           ? `${loc.placeName}${loc.area ? `, ${loc.area}` : loc.city ? `, ${loc.city}` : ''}`
-          : loc.formattedAddress || `${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`;
+          : loc.formattedAddress || 'Address unavailable. Please select another location or search manually.';
       setGeneralLocation(friendly);
       setFieldErrors((f) => ({ ...f, generalLocation: false }));
       setShowMapModal(false);
@@ -951,9 +951,6 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-[#1A2D42]">
                         {locationDetails.placeName || 'Pinned Spot'}
-                      </span>
-                      <span className="font-num text-[10px] text-[#64717D]">
-                        {locationDetails.latitude.toFixed(5)}, {locationDetails.longitude.toFixed(5)}
                       </span>
                     </div>
                     <p className="text-[11px] text-[#64717D] truncate mt-0.5">

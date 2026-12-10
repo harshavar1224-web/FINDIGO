@@ -97,7 +97,7 @@ export function LiveMapLocationPicker({
       setLocationDetails({
         latitude: lat,
         longitude: lng,
-        formattedAddress: res.formattedAddress || `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+        formattedAddress: res.formattedAddress || 'Address unavailable. Please select another location or search manually.',
         placeName: res.placeName || 'Selected Location',
         area: res.area || '',
         city: res.city || '',
@@ -109,8 +109,8 @@ export function LiveMapLocationPicker({
       setLocationDetails({
         latitude: lat,
         longitude: lng,
-        formattedAddress: `Coordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)}`,
-        placeName: `Point (${lat.toFixed(3)}, ${lng.toFixed(3)})`,
+        formattedAddress: 'Address unavailable. Please select another location or search manually.',
+        placeName: 'Selected Location',
         area: '',
         city: '',
         state: '',
@@ -523,12 +523,11 @@ export function LiveMapLocationPicker({
               <p className="text-xs text-[#64717D] line-clamp-1">
                 {locationDetails.formattedAddress}
               </p>
-              <div className="flex items-center gap-3 text-[11px] font-num text-[#87929B] pt-0.5">
-                <span>
-                  Lat: {center.lat.toFixed(5)} · Lng: {center.lng.toFixed(5)}
-                </span>
-                {locationDetails.city && <span>· {locationDetails.city}</span>}
-              </div>
+              {locationDetails.city && (
+                <div className="text-[11px] text-[#87929B] pt-0.5">
+                  <span>{locationDetails.city}</span>
+                </div>
+              )}
               {locationError && (
                 <p className="text-xs text-[#C86D72] mt-1">{locationError}</p>
               )}

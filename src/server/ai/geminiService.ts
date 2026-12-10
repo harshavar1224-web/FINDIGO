@@ -37,6 +37,13 @@ export function getGeminiClient(): GoogleGenAI | null {
 
 function loadLocalImageAsBase64(imageUrl: string): { mimeType: string; data: string } | null {
   try {
+    if (imageUrl.startsWith('data:image/')) {
+      const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(imageUrl.trim());
+      if (match) {
+        const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+        return { mimeType, data: match[2] };
+      }
+    }
     let filePath: string | null = null;
     if (imageUrl.startsWith('/uploads/')) {
       filePath = resolveSafeUploadPath(imageUrl.replace('/uploads/', ''));
@@ -47,6 +54,8 @@ function loadLocalImageAsBase64(imageUrl: string): { mimeType: string; data: str
       if (resolved.startsWith(baseDir + path.sep)) {
         filePath = resolved;
       }
+    } else if (!imageUrl.startsWith('http')) {
+      filePath = resolveSafeUploadPath(imageUrl);
     }
     if (!filePath || !fs.existsSync(filePath)) return null;
     const ext = path.extname(filePath).toLowerCase();
@@ -207,7 +216,9 @@ export async function extractItemDetailsFromPhotos(imageUrls: string[]): Promise
       },
     });
 
-    const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+    let rawJsonText = response.text ?? '{}';
+    rawJsonText = rawJsonText.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/, '');
+    const parsed = JSON.parse(rawJsonText.trim()) as {
       itemName?: string;
       category?: string;
       brand?: string;
@@ -370,7 +381,9 @@ export async function analyzeItemWithGemini(input: {
       },
     });
 
-    const parsed = JSON.parse((response.text ?? '{}').trim()) as Omit<
+    let rawJsonText2 = response.text ?? '{}';
+    rawJsonText2 = rawJsonText2.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/, '');
+    const parsed = JSON.parse(rawJsonText2.trim()) as Omit<
       AiAnalysisResult,
       'aiSource' | 'analyzedAt'
     >;

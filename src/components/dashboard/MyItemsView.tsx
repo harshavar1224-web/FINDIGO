@@ -878,9 +878,6 @@ export function MyItemsView({ items, onRefresh, onNavigate }: MyItemsViewProps) 
                 {editLocationDetails && (
                   <div className="mt-1.5 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border border-[#438C78]/30 bg-[#438C78]/10 text-[11px] text-[#263442]">
                     <span className="truncate font-medium">{editLocationDetails.formattedAddress}</span>
-                    <span className="font-num text-[#64717D] shrink-0">
-                      {editLocationDetails.latitude.toFixed(4)}, {editLocationDetails.longitude.toFixed(4)}
-                    </span>
                   </div>
                 )}
               </div>
@@ -947,7 +944,7 @@ export function MyItemsView({ items, onRefresh, onNavigate }: MyItemsViewProps) 
             const friendly =
               loc.placeName && loc.placeName !== 'Selected Point'
                 ? `${loc.placeName}${loc.area ? `, ${loc.area}` : loc.city ? `, ${loc.city}` : ''}`
-                : loc.formattedAddress || `${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`;
+                : loc.formattedAddress || 'Address unavailable. Please select another location or search manually.';
             setEditLocation(friendly);
             setShowEditMapModal(false);
           }}
