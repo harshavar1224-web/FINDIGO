@@ -373,7 +373,7 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
               onClick={() => onNavigate('/auth')}
               className="px-5 py-2.5 rounded-[10px] bg-[#1A2D42] text-white text-sm font-semibold hover:bg-[#2E4156]"
             >
-              Sign In or Use Demo Account
+              Sign In or Create Account
             </button>
             <button
               type="button"

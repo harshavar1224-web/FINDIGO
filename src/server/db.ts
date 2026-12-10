@@ -284,9 +284,18 @@ db.exec(`
 // Safe additive migration for profiles table
 const profileColumns = db.prepare('PRAGMA table_info(profiles)').all() as Array<{ name: string }>;
 const existingProfileColNames = new Set(profileColumns.map((col) => col.name));
-if (!existingProfileColNames.has('show_overview')) {
-  db.exec('ALTER TABLE profiles ADD COLUMN show_overview INTEGER NOT NULL DEFAULT 0');
+const additiveProfileCols: Array<[string, string]> = [
+  ['show_overview', 'INTEGER NOT NULL DEFAULT 0'],
+];
+for (const [colName, colDef] of additiveProfileCols) {
+  if (!existingProfileColNames.has(colName)) {
+    db.exec(`ALTER TABLE profiles ADD COLUMN ${colName} ${colDef}`);
+  }
 }
+db.exec(`
+  DROP INDEX IF EXISTS idx_profiles_google_sub;
+  DROP TABLE IF EXISTS oauth_states;
+`);
 
 export function buildSearchIndexText(input: {
   itemName: string;

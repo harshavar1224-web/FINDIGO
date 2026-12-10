@@ -117,8 +117,8 @@ const FAQS = [
     a: 'Open the Lost Items section in your dashboard and click "FOUND THIS ITEM" on your report. Only the authenticated original creator of that report is authorized to confirm recovery and update its status to FOUND.',
   },
   {
-    q: 'Can I test the matching and verification workflow immediately?',
-    a: 'Yes. Sign in with the built-in Demo Environment accounts on the Sign In page to inspect real seeded reports, trigger AI investigations, answer detective verification questions, and test owner-only recovery confirmation.',
+    q: 'How quickly can I start reporting or verifying lost items?',
+    a: 'Create an account with your email in seconds to file lost item reports, inspect AI matches, complete detective ownership verification, and track recoveries.',
   },
 ];
 

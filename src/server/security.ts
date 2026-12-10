@@ -121,11 +121,16 @@ export function parseCookies(cookieHeader?: string): Record<string, string> {
   return result;
 }
 
-export function setSessionCookie(res: Response, req: Request, token: string): void {
-  const isHttps =
+export function isHttpsRequest(req: Request): boolean {
+  return (
     req.secure ||
     req.headers['x-forwarded-proto'] === 'https' ||
-    (process.env.APP_URL ?? '').startsWith('https://');
+    (process.env['APP_URL'] ?? '').startsWith('https://')
+  );
+}
+
+export function setSessionCookie(res: Response, req: Request, token: string): void {
+  const isHttps = isHttpsRequest(req);
 
   const attrs = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
@@ -135,26 +140,24 @@ export function setSessionCookie(res: Response, req: Request, token: string): vo
   ];
 
   if (isHttps) {
-    attrs.push('SameSite=None', 'Secure', 'Partitioned');
+    attrs.push('SameSite=None', 'Secure');
   } else {
     attrs.push('SameSite=Lax');
   }
 
-  res.setHeader('Set-Cookie', attrs.join('; '));
+  res.append('Set-Cookie', attrs.join('; '));
 }
 
 export function clearSessionCookie(res: Response, req: Request): void {
-  const isHttps =
-    req.secure ||
-    req.headers['x-forwarded-proto'] === 'https' ||
-    (process.env.APP_URL ?? '').startsWith('https://');
+  const isHttps = isHttpsRequest(req);
   const attrs = [`${SESSION_COOKIE_NAME}=`, 'Path=/', 'HttpOnly', 'Max-Age=0'];
   if (isHttps) {
-    attrs.push('SameSite=None', 'Secure', 'Partitioned');
+    const base = [...attrs, 'SameSite=None', 'Secure'];
+    res.append('Set-Cookie', base.join('; '));
+    res.append('Set-Cookie', [...base, 'Partitioned'].join('; '));
   } else {
-    attrs.push('SameSite=Lax');
+    res.append('Set-Cookie', [...attrs, 'SameSite=Lax'].join('; '));
   }
-  res.setHeader('Set-Cookie', attrs.join('; '));
 }
 
 export interface AuthedRequest extends Request {
@@ -175,7 +178,9 @@ export function extractSessionUser(req: Request): UserProfile | null {
   if (!payload) return null;
 
   const row = db
-    .prepare('SELECT id, full_name, email, avatar_url, role, contact_preference, show_overview, is_suspended, created_at FROM profiles WHERE id = ?')
+    .prepare(
+      'SELECT id, full_name, email, avatar_url, role, contact_preference, show_overview, is_suspended, created_at FROM profiles WHERE id = ?'
+    )
     .get(payload.userId);
   if (!row) return null;
   const user = mapProfileRow(row);

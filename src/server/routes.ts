@@ -126,7 +126,9 @@ apiRouter.post('/auth/register', rateLimit('auth', 15, 60_000), (req, res) => {
 
   const user = mapProfileRow(
     db
-      .prepare('SELECT id, full_name, email, avatar_url, role, contact_preference, show_overview, is_suspended, created_at FROM profiles WHERE id = ?')
+      .prepare(
+        'SELECT id, full_name, email, avatar_url, role, contact_preference, show_overview, is_suspended, created_at FROM profiles WHERE id = ?'
+      )
       .get(userId)!
   );
 
@@ -145,7 +147,11 @@ apiRouter.post('/auth/login', rateLimit('auth', 20, 60_000), (req, res) => {
 
   const email = parsed.data.email.toLowerCase();
   const row = db.prepare('SELECT * FROM profiles WHERE email = ?').get(email);
-  if (!row || !verifyPassword(parsed.data.password, String(row.password_hash))) {
+  if (!row) {
+    res.status(401).json({ error: 'Invalid email or password.' });
+    return;
+  }
+  if (!verifyPassword(parsed.data.password, String(row.password_hash))) {
     res.status(401).json({ error: 'Invalid email or password.' });
     return;
   }
@@ -162,6 +168,22 @@ apiRouter.post('/auth/login', rateLimit('auth', 20, 60_000), (req, res) => {
 });
 
 apiRouter.post('/auth/logout', (req, res) => {
+  const hasCustomHeader = req.headers['x-requested-with'] === 'XMLHttpRequest';
+  const origin = req.headers.origin;
+  const host = (req.headers['x-forwarded-host'] as string) || req.headers.host;
+  let originMatchesHost = false;
+  if (origin && host) {
+    try {
+      originMatchesHost = new URL(origin).host === host;
+    } catch {
+      originMatchesHost = false;
+    }
+  }
+  const hasBearer = Boolean(req.headers.authorization?.startsWith('Bearer '));
+  if (!hasCustomHeader && !originMatchesHost && !hasBearer) {
+    res.status(403).json({ error: 'Request origin verification failed.' });
+    return;
+  }
   clearSessionCookie(res, req);
   res.json({ ok: true });
 });
@@ -184,7 +206,9 @@ apiRouter.patch('/auth/profile', requireAuth, (req: AuthedRequest, res) => {
   );
   const updated = mapProfileRow(
     db
-      .prepare('SELECT id, full_name, email, avatar_url, role, contact_preference, show_overview, is_suspended, created_at FROM profiles WHERE id = ?')
+      .prepare(
+        'SELECT id, full_name, email, avatar_url, role, contact_preference, show_overview, is_suspended, created_at FROM profiles WHERE id = ?'
+      )
       .get(req.user!.id)!
   );
   res.json({ user: updated });
@@ -208,16 +232,18 @@ apiRouter.post('/auth/forgot-password', rateLimit('auth-reset', 5, 60_000), (req
       'INSERT INTO password_resets (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)'
     ).run(crypto.randomUUID(), String(userRow.id), tokenHash, expiresAt, new Date().toISOString());
 
-    // Only surface preview reset token in local/demo environments where email SMTP is not configured
-    if (!process.env.EMAIL_PROVIDER_API_KEY?.trim() && process.env.NODE_ENV !== 'production') {
+    const isProd = process.env.NODE_ENV === 'production';
+    // Only surface preview reset token in non-production environments since outbound email is unavailable
+    if (!isProd) {
       devResetToken = rawToken;
     }
   }
 
+  const isProd = process.env.NODE_ENV === 'production';
   res.json({
-    message:
-      'If an account exists for that email, a password reset link has been issued.',
-    emailConfigured: Boolean(process.env.EMAIL_PROVIDER_API_KEY?.trim()),
+    message: isProd
+      ? 'Password-reset email delivery is currently unavailable. Please contact an administrator.'
+      : 'Password-reset email delivery is currently unavailable. A development reset token has been generated for local testing.',
     devResetToken,
   });
 });
@@ -280,7 +306,6 @@ apiRouter.get('/stats', (_req, res) => {
     potentialMatches,
     recoveredItems: recoveredByCases + markedFoundDirectly,
     geminiConfigured: isGeminiConfigured(),
-    emailConfigured: Boolean(process.env.EMAIL_PROVIDER_API_KEY?.trim()),
   };
   res.json(stats);
 });
@@ -1850,7 +1875,9 @@ apiRouter.post('/messages', requireAuth, rateLimit('messages', 30, 60_000), (req
 // --- ADMIN CONSOLE (ROLE-GUARDED ON SERVER) ---
 apiRouter.get('/admin/overview', requireAdmin, (_req: AuthedRequest, res) => {
   const users = db
-    .prepare('SELECT id, full_name, email, avatar_url, role, contact_preference, show_overview, is_suspended, created_at FROM profiles ORDER BY created_at DESC')
+    .prepare(
+      'SELECT id, full_name, email, avatar_url, role, contact_preference, show_overview, is_suspended, created_at FROM profiles ORDER BY created_at DESC'
+    )
     .all()
     .map(mapProfileRow);
 
@@ -2539,4 +2566,8 @@ apiRouter.get('/maps/place-details', async (req, res) => {
     console.warn('Place details fetch failed:', err);
     res.status(500).json({ error: 'Failed to retrieve place details' });
   }
+});
+
+apiRouter.use((_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
 });

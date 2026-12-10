@@ -14,7 +14,7 @@ interface AuthContextValue {
   toasts: ToastItem[];
   pushToast: (type: ToastItem['type'], message: string) => void;
   dismissToast: (id: string) => void;
-  refreshUser: () => Promise<void>;
+  refreshUser: () => Promise<UserProfile | null>;
   login: (email: string, password: string) => Promise<UserProfile>;
   register: (fullName: string, email: string, password: string) => Promise<UserProfile>;
   logout: () => Promise<void>;
@@ -42,12 +42,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [dismissToast]
   );
 
-  const refreshUser = useCallback(async () => {
+  const refreshUser = useCallback(async (): Promise<UserProfile | null> => {
     try {
       const data = await apiRequest<{ user: UserProfile | null }>('/api/auth/me');
       setUser(data.user);
+      return data.user;
     } catch {
       setUser(null);
+      return null;
     } finally {
       setLoading(false);
     }

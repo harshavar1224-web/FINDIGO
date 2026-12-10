@@ -369,7 +369,6 @@ export interface PlatformStats {
   potentialMatches: number;
   recoveredItems: number;
   geminiConfigured: boolean;
-  emailConfigured: boolean;
 }
 
 export interface UserDashboardStats {

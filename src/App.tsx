@@ -40,9 +40,9 @@ function AppRouter() {
   const [pathname, searchStr = ''] = locationUrl.split('?');
   const search = new URLSearchParams(searchStr);
 
-  // Explore-First Authenticated Experience: Whenever authenticated user returns to root URL, redirect to /explore
+  // Explore-First Authenticated Experience: Whenever authenticated user visits root or /auth, redirect to /explore
   useEffect(() => {
-    if (!authLoading && user && pathname === '/') {
+    if (!authLoading && user && (pathname === '/' || pathname === '/auth')) {
       navigate('/explore');
     }
   }, [user, authLoading, pathname, navigate]);
