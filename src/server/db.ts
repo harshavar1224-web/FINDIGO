@@ -24,11 +24,36 @@ if (!fs.existsSync(dataDir)) {
 }
 
 const dbPath = path.join(dataDir, 'reclaim.db');
-export const db = new DatabaseSync(dbPath);
+
+function openDatabaseWithWalRecovery(targetPath: string): DatabaseSync {
+  let instance = new DatabaseSync(targetPath);
+  try {
+    instance.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    return instance;
+  } catch (err) {
+    try {
+      instance.close();
+    } catch {
+      // ignore close error
+    }
+    for (const suffix of ['-wal', '-shm']) {
+      try {
+        if (fs.existsSync(`${targetPath}${suffix}`)) {
+          fs.unlinkSync(`${targetPath}${suffix}`);
+        }
+      } catch {
+        // ignore unlink error
+      }
+    }
+    instance = new DatabaseSync(targetPath);
+    instance.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    return instance;
+  }
+}
+
+export const db = openDatabaseWithWalRecovery(dbPath);
 
 db.exec(`
-  PRAGMA journal_mode = WAL;
-  PRAGMA foreign_keys = ON;
 
   CREATE TABLE IF NOT EXISTS profiles (
     id TEXT PRIMARY KEY,

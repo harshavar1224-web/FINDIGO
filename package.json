@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/matching/engine.test.ts src/lib/verification/evaluator.test.ts src/server/ai/geminiService.test.ts src/server/auth/auth.test.ts src/components/assistant/FloatingAiAssistant.test.ts src/server/connect.test.ts"
+    "test": "tsx --test --test-concurrency=1 src/lib/matching/engine.test.ts src/lib/verification/evaluator.test.ts src/server/ai/geminiService.test.ts src/server/auth/auth.test.ts src/components/assistant/FloatingAiAssistant.test.ts src/server/connect.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",

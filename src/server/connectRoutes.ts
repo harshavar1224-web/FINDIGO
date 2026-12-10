@@ -484,26 +484,82 @@ connectRouter.get('/conversations/:id/keys', requireAuth, (req: AuthedRequest, r
   });
 });
 
+function getActiveVerifiedUserDevices(userId: string): UserDevicePublic[] {
+  return db
+    .prepare('SELECT * FROM user_devices WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at ASC')
+    .all(userId)
+    .map(mapDeviceRow)
+    .filter((d) =>
+      verifyDevicePrekeySignature({
+        id: d.id,
+        signedPrekeyId: d.signedPrekeyId,
+        signedPrekeyPub: d.signedPrekeyPub,
+        signedPrekeySig: d.signedPrekeySig,
+        identitySigPub: d.identitySigPub,
+      })
+    );
+}
+
 connectRouter.get('/items/:itemId/recipient-keys', requireAuth, (req: AuthedRequest, res) => {
-  const itemRow = db.prepare('SELECT * FROM items WHERE id = ?').get(req.params.itemId);
-  if (!itemRow) {
-    res.status(404).json({ error: 'Lost item report not found.' });
-    return;
+  try {
+    const itemRow = db.prepare('SELECT * FROM items WHERE id = ?').get(req.params.itemId);
+    if (!itemRow) {
+      res.status(404).json({ error: 'This item is no longer available for recovery contact.' });
+      return;
+    }
+    const item = mapItemRow(itemRow);
+    if (item.reportType !== 'lost' || !isItemPubliclyDiscoverable(item)) {
+      res.status(400).json({ error: 'This item is no longer available for recovery contact.' });
+      return;
+    }
+
+    const finderId = req.user!.id;
+    const ownerId = item.ownerId;
+    if (!ownerId || finderId === ownerId) {
+      res.status(400).json({ error: 'You cannot start a conversation with your own account.' });
+      return;
+    }
+
+    const ownerProfile = db
+      .prepare('SELECT id, full_name, is_suspended FROM profiles WHERE id = ?')
+      .get(ownerId) as { id: string; full_name: string; is_suspended: number } | undefined;
+    if (!ownerProfile || Boolean(ownerProfile.is_suspended)) {
+      res.status(404).json({ error: 'Unable to load recipient security information. Please try again.' });
+      return;
+    }
+
+    if (areUsersBlocked(finderId, ownerId)) {
+      res.status(403).json({ error: 'Communication with this user has been blocked.' });
+      return;
+    }
+
+    const ownerDevices = getActiveVerifiedUserDevices(ownerId);
+    const myDevices = getActiveVerifiedUserDevices(finderId);
+
+    const existingConv = db
+      .prepare('SELECT id, status FROM connect_conversations WHERE item_id = ? AND finder_id = ? AND owner_id = ?')
+      .get(item.id, finderId, ownerId) as { id: string; status: string } | undefined;
+
+    let hasExistingChatMessages = false;
+    if (existingConv) {
+      const chatCountRow = db
+        .prepare("SELECT COUNT(*) as c FROM connect_messages WHERE conversation_id = ? AND message_kind = 'chat'")
+        .get(existingConv.id) as { c?: number } | undefined;
+      hasExistingChatMessages = Number(chatCountRow?.c ?? 0) > 0;
+    }
+
+    res.json({
+      ownerId: item.ownerId,
+      ownerName: String(ownerProfile.full_name),
+      ownerDevices,
+      myDevices,
+      existingConversationId: existingConv?.id ?? null,
+      hasExistingChatMessages,
+    });
+  } catch (err) {
+    console.error('[CONNECT] Failed to load recipient keys for item:', req.params.itemId, err instanceof Error ? err.message : 'Unknown error');
+    res.status(500).json({ error: 'Unable to load recipient security information. Please try again.' });
   }
-  const item = mapItemRow(itemRow);
-  if (item.reportType !== 'lost' || !isItemPubliclyDiscoverable(item)) {
-    res.status(400).json({ error: 'This lost item is no longer active for finder contact.' });
-    return;
-  }
-  const ownerDevices = db
-    .prepare('SELECT * FROM user_devices WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at ASC')
-    .all(item.ownerId)
-    .map(mapDeviceRow);
-  const myDevices = db
-    .prepare('SELECT * FROM user_devices WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at ASC')
-    .all(req.user!.id)
-    .map(mapDeviceRow);
-  res.json({ ownerId: item.ownerId, ownerDevices, myDevices });
 });
 
 // --- 2. FINDER-TO-OWNER INITIATION & CONVERSATION LIFECYCLE ---
@@ -513,116 +569,215 @@ connectRouter.post(
   requireAuth,
   rateLimit('connect_initiate', 15, 60_000),
   async (req: AuthedRequest, res) => {
-    const parsed = initiateConnectConversationSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid initiation payload.' });
-      return;
-    }
-
-    const itemRow = db.prepare('SELECT * FROM items WHERE id = ?').get(parsed.data.itemId);
-    if (!itemRow) {
-      res.status(404).json({ error: 'Lost item report not found.' });
-      return;
-    }
-    const item = mapItemRow(itemRow);
-    if (item.reportType !== 'lost' || !isItemPubliclyDiscoverable(item)) {
-      res.status(400).json({ error: 'This lost report is no longer open for recovery contact.' });
-      return;
-    }
-
-    const finderId = req.user!.id;
-    const ownerId = item.ownerId;
-    if (finderId === ownerId) {
-      res.status(400).json({ error: 'You cannot initiate a finder recovery chat on your own lost report.' });
-      return;
-    }
-
-    if (areUsersBlocked(finderId, ownerId)) {
-      res.status(403).json({ error: 'Communication with this user has been blocked.' });
-      return;
-    }
-
-    if (parsed.data.initialEnvelope) {
-      if (!assertActiveDeviceOwnedByUser(parsed.data.initialEnvelope.senderDeviceId, finderId)) {
-        res.status(403).json({ error: 'Sender device is not active or does not belong to your account.' });
+    try {
+      const parsed = initiateConnectConversationSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid initiation payload.' });
         return;
       }
-    }
 
-    // Prevent duplicate conversations for the same finder, owner, and item
-    const existing = db
-      .prepare('SELECT * FROM connect_conversations WHERE item_id = ? AND finder_id = ? AND owner_id = ?')
-      .get(item.id, finderId, ownerId) as Record<string, unknown> | undefined;
+      // 1. Validate the selected lost-item report
+      const itemRow = db.prepare('SELECT * FROM items WHERE id = ?').get(parsed.data.itemId);
+      if (!itemRow) {
+        res.status(404).json({ error: 'This item is no longer available for recovery contact.' });
+        return;
+      }
+      const item = mapItemRow(itemRow);
+      if (item.reportType !== 'lost' || !isItemPubliclyDiscoverable(item)) {
+        res.status(400).json({ error: 'This item is no longer available for recovery contact.' });
+        return;
+      }
 
-    if (existing) {
-      const view = buildConversationView(existing, finderId);
-      res.json({ conversation: view, created: false });
-      return;
-    }
+      // 2. Validate the authenticated finder & 3. Retrieve the actual item owner
+      const finderId = req.user!.id;
+      const ownerId = item.ownerId;
+      if (!finderId || !ownerId || finderId === ownerId) {
+        res.status(400).json({ error: 'You cannot start a conversation with your own account.' });
+        return;
+      }
 
-    const now = new Date().toISOString();
-    const convId = crypto.randomUUID();
+      // 4. Validate both participants exist and are active
+      const finderProfile = db
+        .prepare('SELECT id, full_name, is_suspended FROM profiles WHERE id = ?')
+        .get(finderId) as { id: string; full_name: string; is_suspended: number } | undefined;
+      const ownerProfile = db
+        .prepare('SELECT id, full_name, is_suspended FROM profiles WHERE id = ?')
+        .get(ownerId) as { id: string; full_name: string; is_suspended: number } | undefined;
 
-    db.prepare(
-      `INSERT INTO connect_conversations (
-        id, item_id, finder_id, owner_id, status, verification_status, recovery_status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, 'pending_owner', 'not_started', 'coordinating', ?, ?)`
-    ).run(convId, item.id, finderId, ownerId, now, now);
+      if (!finderProfile || !ownerProfile || Boolean(finderProfile.is_suspended) || Boolean(ownerProfile.is_suspended)) {
+        res.status(404).json({ error: 'Unable to load recipient security information. Please try again.' });
+        return;
+      }
 
-    // Structural system initiation event (never contains private plaintext or contact PII)
-    const sysMsgId = crypto.randomUUID();
-    db.prepare(
-      `INSERT INTO connect_messages (
-        id, conversation_id, sender_id, sender_device_id, message_kind, system_event,
-        ciphertext_b64, iv_b64, wrapped_keys_json, sender_sig_b64, seq_num, created_at
-      ) VALUES (?, ?, ?, 'system', 'system', 'conversation_initiated', '', '', '{}', '', 0, ?)`
-    ).run(sysMsgId, convId, finderId, now);
+      if (areUsersBlocked(finderId, ownerId)) {
+        res.status(403).json({ error: 'Communication with this user has been blocked.' });
+        return;
+      }
 
-    if (parsed.data.initialEnvelope) {
-      const env = parsed.data.initialEnvelope;
-      const firstMsgId = crypto.randomUUID();
-      const msgTs = new Date(Date.now() + 5).toISOString();
+      // 6 & 7. Retrieve encryption keys and verify both participants can securely participate
+      const finderDevices = getActiveVerifiedUserDevices(finderId);
+      if (finderDevices.length === 0) {
+        res.status(409).json({
+          error: 'Secure conversation setup is incomplete. Your device encryption keys are not registered yet.',
+        });
+        return;
+      }
+
+      const ownerDevices = getActiveVerifiedUserDevices(ownerId);
+      if (ownerDevices.length === 0) {
+        res.status(409).json({
+          error: 'Secure conversation setup is incomplete. The item owner has not initialized their end-to-end encryption keys yet.',
+        });
+        return;
+      }
+
+      if (parsed.data.initialEnvelope) {
+        if (!assertActiveDeviceOwnedByUser(parsed.data.initialEnvelope.senderDeviceId, finderId)) {
+          res.status(403).json({ error: 'Sender device is not active or does not belong to your account.' });
+          return;
+        }
+      }
+
+      // 5 & 8. Check whether a conversation already exists for this finder, owner, and item
+      const existing = db
+        .prepare('SELECT * FROM connect_conversations WHERE item_id = ? AND finder_id = ? AND owner_id = ?')
+        .get(item.id, finderId, ownerId) as Record<string, unknown> | undefined;
+
+      const now = new Date().toISOString();
+
+      if (existing) {
+        const existingConvId = String(existing.id);
+        const existingStatus = String(existing.status ?? 'pending_owner');
+
+        if (existingStatus === 'blocked') {
+          res.status(403).json({ error: 'Communication with this user has been blocked.' });
+          return;
+        }
+
+        // If a previously closed or declined thread is re-contacted while the lost item is still active, reopen it
+        if (existingStatus === 'closed' || existingStatus === 'declined') {
+          const restoredStatus = existing.owner_accepted_at ? 'active' : 'pending_owner';
+          db.prepare(
+            `UPDATE connect_conversations
+             SET status = ?, closed_at = NULL, declined_at = NULL, recovery_status = 'coordinating', updated_at = ?
+             WHERE id = ?`
+          ).run(restoredStatus, now, existingConvId);
+        }
+
+        const existingChatCountRow = db
+          .prepare("SELECT COUNT(*) as c FROM connect_messages WHERE conversation_id = ? AND message_kind = 'chat'")
+          .get(existingConvId) as { c?: number } | undefined;
+        const hasExistingChatMessages = Number(existingChatCountRow?.c ?? 0) > 0;
+
+        if (parsed.data.initialEnvelope && !hasExistingChatMessages) {
+          const env = parsed.data.initialEnvelope;
+          const firstMsgId = parsed.data.initialMessageId ?? crypto.randomUUID();
+          const msgTs = new Date().toISOString();
+          db.prepare(
+            `INSERT INTO connect_messages (
+              id, conversation_id, sender_id, sender_device_id, message_kind, system_event,
+              ciphertext_b64, iv_b64, wrapped_keys_json, sender_sig_b64, seq_num, created_at
+            ) VALUES (?, ?, ?, ?, 'chat', NULL, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            firstMsgId,
+            existingConvId,
+            finderId,
+            env.senderDeviceId,
+            env.ciphertextB64,
+            env.ivB64,
+            JSON.stringify(env.wrappedKeys),
+            env.senderSigB64,
+            env.seqNum,
+            msgTs
+          );
+          db.prepare(
+            'INSERT INTO connect_receipts (message_id, user_id, delivered_at, read_at) VALUES (?, ?, ?, ?)'
+          ).run(firstMsgId, finderId, msgTs, msgTs);
+          db.prepare('UPDATE connect_conversations SET updated_at = ? WHERE id = ?').run(msgTs, existingConvId);
+        }
+
+        const refreshedExisting = getConversationRow(existingConvId)!;
+        const view = buildConversationView(refreshedExisting, finderId);
+        res.json({
+          conversation: view,
+          created: false,
+          hasExistingChatMessages,
+        });
+        return;
+      }
+
+      const convId = crypto.randomUUID();
+
+      db.prepare(
+        `INSERT INTO connect_conversations (
+          id, item_id, finder_id, owner_id, status, verification_status, recovery_status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, 'pending_owner', 'not_started', 'coordinating', ?, ?)`
+      ).run(convId, item.id, finderId, ownerId, now, now);
+
+      // Structural system initiation event (never contains private plaintext or contact PII)
+      const sysMsgId = crypto.randomUUID();
       db.prepare(
         `INSERT INTO connect_messages (
           id, conversation_id, sender_id, sender_device_id, message_kind, system_event,
           ciphertext_b64, iv_b64, wrapped_keys_json, sender_sig_b64, seq_num, created_at
-        ) VALUES (?, ?, ?, ?, 'chat', NULL, ?, ?, ?, ?, ?, ?)`
-      ).run(
-        firstMsgId,
-        convId,
-        finderId,
-        env.senderDeviceId,
-        env.ciphertextB64,
-        env.ivB64,
-        JSON.stringify(env.wrappedKeys),
-        env.senderSigB64,
-        env.seqNum,
-        msgTs
-      );
-      db.prepare(
-        'INSERT INTO connect_receipts (message_id, user_id, delivered_at, read_at) VALUES (?, ?, ?, ?)'
-      ).run(firstMsgId, finderId, msgTs, msgTs);
+        ) VALUES (?, ?, ?, 'system', 'system', 'conversation_initiated', '', '', '{}', '', 0, ?)`
+      ).run(sysMsgId, convId, finderId, now);
+
+      let insertedInitialMessage = false;
+      if (parsed.data.initialEnvelope) {
+        const env = parsed.data.initialEnvelope;
+        const firstMsgId = parsed.data.initialMessageId ?? crypto.randomUUID();
+        const msgTs = new Date(Date.now() + 5).toISOString();
+        db.prepare(
+          `INSERT INTO connect_messages (
+            id, conversation_id, sender_id, sender_device_id, message_kind, system_event,
+            ciphertext_b64, iv_b64, wrapped_keys_json, sender_sig_b64, seq_num, created_at
+          ) VALUES (?, ?, ?, ?, 'chat', NULL, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          firstMsgId,
+          convId,
+          finderId,
+          env.senderDeviceId,
+          env.ciphertextB64,
+          env.ivB64,
+          JSON.stringify(env.wrappedKeys),
+          env.senderSigB64,
+          env.seqNum,
+          msgTs
+        );
+        db.prepare(
+          'INSERT INTO connect_receipts (message_id, user_id, delivered_at, read_at) VALUES (?, ?, ?, ?)'
+        ).run(firstMsgId, finderId, msgTs, msgTs);
+        insertedInitialMessage = true;
+      }
+
+      await sendRealtimeNotification({
+        userId: ownerId,
+        title: `Potential finder contacted you: ${item.itemName}`,
+        message: `A FINDIGO user opened an end-to-end encrypted recovery chat regarding "${item.itemName}" (${item.referenceCode}). Review and verify before handover.`,
+        type: 'new_recovery_chat',
+        relatedCaseId: convId,
+        deepLink: `/dashboard?tab=messages&connect=${convId}`,
+      });
+
+      recordAuditLog(finderId, 'CONNECT_CONVERSATION_INITIATED', 'connect_conversation', convId, item.referenceCode);
+
+      const createdRow = getConversationRow(convId)!;
+      const ownerView = buildConversationView(createdRow, ownerId);
+      const finderView = buildConversationView(createdRow, finderId);
+
+      emitConnectEvent([ownerId], { type: 'conversation:update', conversation: ownerView });
+      emitConnectEvent([finderId], { type: 'conversation:update', conversation: finderView });
+
+      res.status(201).json({
+        conversation: finderView,
+        created: true,
+        hasExistingChatMessages: insertedInitialMessage,
+      });
+    } catch (err) {
+      console.error('[CONNECT] Failed to initiate conversation:', err instanceof Error ? err.message : 'Unknown error');
+      res.status(500).json({ error: 'Unable to create the conversation. Please try again.' });
     }
-
-    await sendRealtimeNotification({
-      userId: ownerId,
-      title: `Potential finder contacted you: ${item.itemName}`,
-      message: `A FINDIGO user opened an end-to-end encrypted recovery chat regarding "${item.itemName}" (${item.referenceCode}). Review and verify before handover.`,
-      type: 'new_recovery_chat',
-      relatedCaseId: convId,
-      deepLink: `/dashboard?tab=messages&connect=${convId}`,
-    });
-
-    recordAuditLog(finderId, 'CONNECT_CONVERSATION_INITIATED', 'connect_conversation', convId, item.referenceCode);
-
-    const createdRow = getConversationRow(convId)!;
-    const ownerView = buildConversationView(createdRow, ownerId);
-    const finderView = buildConversationView(createdRow, finderId);
-
-    emitConnectEvent([ownerId], { type: 'conversation:update', conversation: ownerView });
-    emitConnectEvent([finderId], { type: 'conversation:update', conversation: finderView });
-
-    res.status(201).json({ conversation: finderView, created: true });
   }
 );
 

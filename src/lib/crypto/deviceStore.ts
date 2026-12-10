@@ -96,11 +96,20 @@ export async function ensureRegisteredLocalDevice(userId: string): Promise<{
   localDevice: LocalDeviceIdentity;
   devices: UserDevicePublic[];
 }> {
+  if (!userId || typeof userId !== 'string') {
+    throw new Error('Secure conversation setup is incomplete.');
+  }
+
   let local = await loadLocalDeviceIdentity(userId);
 
-  const serverRes = await apiRequest<{ devices: UserDevicePublic[] }>('/api/connect/devices');
+  const serverRes = await apiRequest<{ devices?: UserDevicePublic[] }>('/api/connect/devices');
+  if (!serverRes || !Array.isArray(serverRes.devices)) {
+    throw new Error('Unable to load recipient security information. Please try again.');
+  }
+
+  const serverDevices = serverRes.devices.filter((d): d is UserDevicePublic => Boolean(d && d.id));
   const activeServerIds = new Set(
-    serverRes.devices.filter((d) => !d.revokedAt).map((d) => d.id)
+    serverDevices.filter((d) => !d.revokedAt).map((d) => d.id)
   );
 
   // If local keypair does not exist yet or was revoked on server, generate fresh keys and register
@@ -108,7 +117,7 @@ export async function ensureRegisteredLocalDevice(userId: string): Promise<{
     local = generateLocalDeviceIdentity(userId, getBrowserDeviceLabel());
     await saveLocalDeviceIdentity(local);
 
-    const regRes = await apiRequest<{ device: UserDevicePublic; devices: UserDevicePublic[] }>(
+    const regRes = await apiRequest<{ device?: UserDevicePublic; devices?: UserDevicePublic[] }>(
       '/api/connect/devices',
       {
         method: 'POST',
@@ -125,10 +134,21 @@ export async function ensureRegisteredLocalDevice(userId: string): Promise<{
         }),
       }
     );
-    return { localDevice: local, devices: regRes.devices };
+
+    const registeredDevices = Array.isArray(regRes?.devices)
+      ? regRes.devices.filter((d): d is UserDevicePublic => Boolean(d && d.id))
+      : regRes?.device
+        ? [regRes.device]
+        : [];
+
+    if (registeredDevices.filter((d) => !d.revokedAt).length === 0) {
+      throw new Error('Secure conversation setup is incomplete.');
+    }
+
+    return { localDevice: local, devices: registeredDevices };
   }
 
-  return { localDevice: local, devices: serverRes.devices };
+  return { localDevice: local, devices: serverDevices };
 }
 
 export async function rotateAndSyncDeviceKeys(userId: string): Promise<{
@@ -141,7 +161,7 @@ export async function rotateAndSyncDeviceKeys(userId: string): Promise<{
   }
   const rotated = rotateLocalDevicePrekeys(existing);
   await saveLocalDeviceIdentity(rotated);
-  const res = await apiRequest<{ devices: UserDevicePublic[] }>('/api/connect/devices/rotate', {
+  const res = await apiRequest<{ devices?: UserDevicePublic[] }>('/api/connect/devices/rotate', {
     method: 'POST',
     body: JSON.stringify({
       deviceId: rotated.deviceId,
@@ -151,7 +171,10 @@ export async function rotateAndSyncDeviceKeys(userId: string): Promise<{
       oneTimePrekeys: rotated.oneTimePrekeys.slice(-10).map((o) => ({ id: o.id, pubKey: o.pubKey })),
     }),
   });
-  return { localDevice: rotated, devices: res.devices };
+  const updatedDevices = Array.isArray(res?.devices)
+    ? res.devices.filter((d): d is UserDevicePublic => Boolean(d && d.id))
+    : [];
+  return { localDevice: rotated, devices: updatedDevices };
 }
 
 export async function incrementDeviceSeq(userId: string): Promise<number> {

@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api.ts';
+import { ensureRegisteredLocalDevice } from '../lib/crypto/deviceStore.ts';
 import type { UserProfile } from '../types/reclaim.ts';
 
 export interface ToastItem {
@@ -46,6 +47,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await apiRequest<{ user: UserProfile | null }>('/api/auth/me');
       setUser(data.user);
+      if (data.user?.id) {
+        void ensureRegisteredLocalDevice(data.user.id).catch(() => null);
+      }
       return data.user;
     } catch {
       setUser(null);
@@ -65,6 +69,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ email, password }),
     });
     setUser(data.user);
+    if (data.user?.id) {
+      void ensureRegisteredLocalDevice(data.user.id).catch(() => null);
+    }
     return data.user;
   }, []);
 
@@ -74,6 +81,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ fullName, email, password }),
     });
     setUser(data.user);
+    if (data.user?.id) {
+      void ensureRegisteredLocalDevice(data.user.id).catch(() => null);
+    }
     return data.user;
   }, []);
 

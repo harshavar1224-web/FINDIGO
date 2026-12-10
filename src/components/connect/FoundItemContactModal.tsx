@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Lock, Send, ShieldCheck, X } from 'lucide-react';
 import type {
   ConnectConversationView,
@@ -21,6 +21,25 @@ interface FoundItemContactModalProps {
   onOpenedConversation: (conversationId: string, pendingDraft?: string) => void;
 }
 
+function formatUserFriendlyConnectError(err: unknown): string {
+  if (!(err instanceof Error)) {
+    return 'Unable to create the conversation. Please try again.';
+  }
+  const msg = err.message.trim();
+  if (
+    !msg ||
+    /Cannot read properties of/i.test(msg) ||
+    /is not a function/i.test(msg) ||
+    /Unexpected token/i.test(msg) ||
+    /JSON\.parse/i.test(msg) ||
+    /Failed to fetch/i.test(msg) ||
+    /NetworkError/i.test(msg)
+  ) {
+    return 'Unable to load recipient security information. Please try again.';
+  }
+  return msg;
+}
+
 export function FoundItemContactModal({
   item,
   onClose,
@@ -30,65 +49,114 @@ export function FoundItemContactModal({
   const [messageText, setMessageText] = useState(SUGGESTED_FINDER_MESSAGE);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (inFlightRef.current || submitting) return;
+
+    // 1. Validate the selected lost-item report
+    if (!item || !item.id || item.reportType !== 'lost' || item.status === 'recovered' || item.status === 'FOUND') {
+      const msg = 'This item is no longer available for recovery contact.';
+      setError(msg);
+      pushToast('error', msg);
+      return;
+    }
+
+    // 2 & 3. Validate the authenticated finder and actual item owner
+    if (!user || !user.id) {
+      const msg = 'Please sign in to start an encrypted recovery conversation.';
+      setError(msg);
+      pushToast('error', msg);
+      return;
+    }
+
+    if (!item.ownerId || user.id === item.ownerId) {
+      const msg = 'You cannot start a conversation with your own account.';
+      setError(msg);
+      pushToast('error', msg);
+      return;
+    }
+
+    const trimmed = messageText.trim();
+    if (!trimmed) {
+      const msg = 'Please enter an initial message to start the encrypted chat.';
+      setError(msg);
+      pushToast('error', msg);
+      return;
+    }
+
+    inFlightRef.current = true;
     setSubmitting(true);
     setError(null);
 
     try {
-      const { localDevice, devices: myDevices } = await ensureRegisteredLocalDevice(user.id);
-      const keyRes = await apiRequest<{
-        ownerId: string;
-        ownerDevices: UserDevicePublic[];
-        myDevices: UserDevicePublic[];
-      }>(`/api/connect/items/${item.id}/recipient-keys`);
+      // 6. Initialize or retrieve encryption keys for the current user's browser device
+      const deviceResult = await ensureRegisteredLocalDevice(user.id);
+      const localDevice = deviceResult?.localDevice;
+      const myDevices = Array.isArray(deviceResult?.devices) ? deviceResult.devices : [];
+      const activeFinderDevices = myDevices.filter(
+        (d): d is UserDevicePublic => Boolean(d && d.id && !d.revokedAt)
+      );
 
-      const trimmed = messageText.trim();
-      const allRecipientDevices = [...keyRes.ownerDevices, ...myDevices];
-
-      let initialEnvelope = undefined;
-      let pendingDraft: string | undefined = undefined;
-
-      if (trimmed && keyRes.ownerDevices.length > 0) {
-        const seqNum = await incrementDeviceSeq(user.id);
-        const payload: DecryptedConnectPayload = {
-          v: 1,
-          type: 'text',
-          text: trimmed,
-        };
-        initialEnvelope = await encryptEnvelopeForDevices({
-          conversationId: `init:${item.id}:${user.id}`,
-          contextId: 'initial',
-          senderDevice: localDevice,
-          recipientDevices:
-            allRecipientDevices.length > 0 ? allRecipientDevices : [
-              ...keyRes.ownerDevices,
-              ...myDevices,
-            ],
-          payload,
-          seqNum,
-        });
-      } else if (trimmed) {
-        pendingDraft = trimmed;
+      if (!localDevice || activeFinderDevices.length === 0) {
+        throw new Error('Secure conversation setup is incomplete.');
       }
 
-      // Note: When initiating a new conversation, we encrypt with the server-assigned conversationId
-      // after creation if ownerDevices exist, OR send initialEnvelope? Wait: AAD binds conversationId!
-      // Let's handle exact conversationId AAD cleanly: initiate first, then send encrypted message with exact conversationId!
-      void initialEnvelope;
+      // 4, 5, 6 & 7. Retrieve recipient public keys and check existing conversation state
+      const keyRes = await apiRequest<{
+        ownerId: string;
+        ownerName?: string;
+        ownerDevices: UserDevicePublic[];
+        myDevices: UserDevicePublic[];
+        existingConversationId?: string | null;
+        hasExistingChatMessages?: boolean;
+      }>(`/api/connect/items/${encodeURIComponent(item.id)}/recipient-keys`);
+
+      if (!keyRes || !keyRes.ownerId || !Array.isArray(keyRes.ownerDevices)) {
+        throw new Error('Unable to load recipient security information. Please try again.');
+      }
+
+      if (keyRes.ownerId === user.id) {
+        throw new Error('You cannot start a conversation with your own account.');
+      }
+
+      const activeOwnerDevices = keyRes.ownerDevices.filter(
+        (d): d is UserDevicePublic => Boolean(d && d.id && !d.revokedAt)
+      );
+
+      if (activeOwnerDevices.length === 0) {
+        throw new Error(
+          'Secure conversation setup is incomplete. The item owner has not initialized their end-to-end encryption keys yet.'
+        );
+      }
+
+      const uniqueRecipientDevicesMap = new Map<string, UserDevicePublic>();
+      for (const dev of [...activeOwnerDevices, ...activeFinderDevices]) {
+        uniqueRecipientDevicesMap.set(dev.id, dev);
+      }
+      const verifiedRecipientDevices = Array.from(uniqueRecipientDevicesMap.values());
+
+      // 8. Create or retrieve the conversation record
       const initRes = await apiRequest<{
-        conversation: ConnectConversationView;
+        conversation: ConnectConversationView | null;
         created: boolean;
+        hasExistingChatMessages?: boolean;
       }>('/api/connect/conversations/initiate', {
         method: 'POST',
         body: JSON.stringify({ itemId: item.id }),
       });
 
-      const convId = initRes.conversation.id;
+      const convId = initRes?.conversation?.id;
+      if (!convId) {
+        throw new Error('Unable to create the conversation. Please try again.');
+      }
 
-      if (trimmed && keyRes.ownerDevices.length > 0) {
+      // 9 & 10. Encrypt initial message client-side and store it (preventing duplicate initial messages)
+      const shouldSendInitialMessage =
+        initRes.created || !initRes.hasExistingChatMessages;
+
+      if (shouldSendInitialMessage) {
         const seqNum = await incrementDeviceSeq(user.id);
         const msgId = globalThis.crypto.randomUUID();
         const payload: DecryptedConnectPayload = {
@@ -100,15 +168,12 @@ export function FoundItemContactModal({
           conversationId: convId,
           contextId: msgId,
           senderDevice: localDevice,
-          recipientDevices: [
-            ...keyRes.ownerDevices,
-            ...myDevices.filter((d) => !d.revokedAt),
-          ],
+          recipientDevices: verifiedRecipientDevices,
           payload,
           seqNum,
         });
 
-        await apiRequest(`/api/connect/conversations/${convId}/messages`, {
+        await apiRequest(`/api/connect/conversations/${encodeURIComponent(convId)}/messages`, {
           method: 'POST',
           body: JSON.stringify({
             messageId: msgId,
@@ -118,18 +183,20 @@ export function FoundItemContactModal({
         });
       }
 
+      // 11. Open the conversation
       pushToast(
         'success',
         initRes.created
           ? 'Encrypted recovery conversation started with the owner.'
           : 'Opened your existing recovery conversation with the owner.'
       );
-      onOpenedConversation(convId, pendingDraft);
+      onOpenedConversation(convId);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to start recovery conversation.';
-      setError(msg);
-      pushToast('error', msg);
+      const friendlyMsg = formatUserFriendlyConnectError(err);
+      setError(friendlyMsg);
+      pushToast('error', friendlyMsg);
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };

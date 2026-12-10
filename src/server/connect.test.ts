@@ -955,3 +955,208 @@ test('FINDIGO CONNECT full end-to-end flow: initiate, duplicate protection, IDOR
     ownerWs.terminate();
   }
 });
+
+test('Start Encrypted Chat validation & security: missing recipient keys rejection (409), invalid item (404), self-contact (400), initial encrypted message & duplicate prevention', async () => {
+  const ts = Date.now() + 99;
+  const unkeyedOwner = await registerUser('Unkeyed Owner', `unkeyed-owner-${ts}@example.com`);
+  const activeFinder = await registerUser('Active Finder', `active-finder-${ts}@example.com`);
+
+  // Register device key ONLY for activeFinder (unkeyedOwner has no registered device keys yet)
+  const finderLocal = generateLocalDeviceIdentity(activeFinder.user.id, 'Finder Device');
+  const regFinder = await fetch(`${baseUrl}/api/connect/devices`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: activeFinder.cookie,
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    body: JSON.stringify(toPublicRegistrationPayload(finderLocal)),
+  });
+  assert.equal(regFinder.status, 201);
+
+  // Unkeyed owner creates a lost item report
+  const lostRes = await fetch(`${baseUrl}/api/reports/lost`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: unkeyedOwner.cookie,
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    body: JSON.stringify({
+      itemName: `Black Leather Backpack ${ts}`,
+      category: 'Bags & Wallets',
+      brand: 'Samsonite',
+      primaryColor: 'Black',
+      description: 'Black leather commuter backpack lost near MG Road metro station.',
+      distinctiveFeatures: 'Silver luggage tag on top handle',
+      confidentialAttributes: 'Blue diary inside front pocket',
+      generalLocation: 'MG Road, Bengaluru, Karnataka',
+      latitude: 12.9756,
+      longitude: 77.6066,
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      country: 'India',
+      reportedAt: '2026-12-10',
+      approximateTime: '10:15',
+      imageUrls: [],
+    }),
+  });
+  assert.equal(lostRes.status, 201);
+  const lostItemId = ((await lostRes.json()) as { item: { id: string } }).item.id;
+  createdItemIds.push(lostItemId);
+
+  // 1. Missing/invalid item data -> 404 with user-friendly message
+  const missingItemKeysRes = await fetch(`${baseUrl}/api/connect/items/non-existent-item-id/recipient-keys`, {
+    headers: { Cookie: activeFinder.cookie },
+  });
+  assert.equal(missingItemKeysRes.status, 404);
+  const missingItemBody = (await missingItemKeysRes.json()) as { error: string };
+  assert.equal(missingItemBody.error, 'This item is no longer available for recovery contact.');
+
+  // 2. Self-contact on recipient-keys & initiate -> 400 with user-friendly message
+  const selfKeysRes = await fetch(`${baseUrl}/api/connect/items/${lostItemId}/recipient-keys`, {
+    headers: { Cookie: unkeyedOwner.cookie },
+  });
+  assert.equal(selfKeysRes.status, 400);
+  const selfKeysBody = (await selfKeysRes.json()) as { error: string };
+  assert.equal(selfKeysBody.error, 'You cannot start a conversation with your own account.');
+
+  // 3. Recipient with missing encryption keys -> initiate MUST fail with 409 and NOT create an unencrypted conversation
+  const unkeyedKeysRes = await fetch(`${baseUrl}/api/connect/items/${lostItemId}/recipient-keys`, {
+    headers: { Cookie: activeFinder.cookie },
+  });
+  assert.equal(unkeyedKeysRes.status, 200);
+  const unkeyedKeysBody = (await unkeyedKeysRes.json()) as {
+    ownerId: string;
+    ownerDevices: UserDevicePublic[];
+    myDevices: UserDevicePublic[];
+  };
+  assert.equal(Array.isArray(unkeyedKeysBody.ownerDevices), true);
+  assert.equal(unkeyedKeysBody.ownerDevices.length, 0);
+
+  // Client-side encryptEnvelopeForDevices also rejects empty recipientDevices or undefined
+  await assert.rejects(
+    () =>
+      encryptEnvelopeForDevices({
+        conversationId: 'conv-missing-keys',
+        contextId: 'msg-1',
+        senderDevice: finderLocal,
+        seqNum: 1,
+        recipientDevices: [],
+        payload: { v: 1, type: 'text', text: 'Should not encrypt with 0 recipient devices' },
+      }),
+    /Secure conversation setup is incomplete/
+  );
+
+  const initiateWithoutOwnerKeys = await fetch(`${baseUrl}/api/connect/conversations/initiate`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: activeFinder.cookie,
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    body: JSON.stringify({ itemId: lostItemId }),
+  });
+  assert.equal(initiateWithoutOwnerKeys.status, 409);
+  const initiateWithoutOwnerKeysBody = (await initiateWithoutOwnerKeys.json()) as { error: string };
+  assert.match(initiateWithoutOwnerKeysBody.error, /Secure conversation setup is incomplete/);
+
+  // Confirm NO conversation was created in the database while recipient lacked keys
+  const orphanConv = db
+    .prepare('SELECT id FROM connect_conversations WHERE item_id = ? AND finder_id = ?')
+    .get(lostItemId, activeFinder.user.id);
+  assert.equal(orphanConv, undefined);
+
+  // 4. Now Owner registers their genuine E2EE device key bundle
+  const ownerLocal = generateLocalDeviceIdentity(unkeyedOwner.user.id, 'Owner Device');
+  const regOwner = await fetch(`${baseUrl}/api/connect/devices`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: unkeyedOwner.cookie,
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    body: JSON.stringify(toPublicRegistrationPayload(ownerLocal)),
+  });
+  assert.equal(regOwner.status, 201);
+
+  // 5. Finder retrieves recipient keys, initiates conversation, encrypts initial message, and stores it
+  const keyedRes = await fetch(`${baseUrl}/api/connect/items/${lostItemId}/recipient-keys`, {
+    headers: { Cookie: activeFinder.cookie },
+  });
+  assert.equal(keyedRes.status, 200);
+  const keyedBody = (await keyedRes.json()) as {
+    ownerId: string;
+    ownerDevices: UserDevicePublic[];
+    myDevices: UserDevicePublic[];
+  };
+  assert.equal(keyedBody.ownerDevices.length, 1);
+  assert.equal(keyedBody.myDevices.length, 1);
+
+  const initSuccessRes = await fetch(`${baseUrl}/api/connect/conversations/initiate`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: activeFinder.cookie,
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    body: JSON.stringify({ itemId: lostItemId }),
+  });
+  assert.equal(initSuccessRes.status, 201);
+  const initSuccessBody = (await initSuccessRes.json()) as {
+    created: boolean;
+    hasExistingChatMessages: boolean;
+    conversation: { id: string };
+  };
+  assert.equal(initSuccessBody.created, true);
+  assert.equal(initSuccessBody.hasExistingChatMessages, false);
+  const newConvId = initSuccessBody.conversation.id;
+  createdConversationIds.push(newConvId);
+
+  const initialMsgId = 'init-msg-' + ts;
+  const initialText = "Hi! I believe I found your lost item. I'd like to help you recover it.";
+  const initialEnv = await encryptEnvelopeForDevices({
+    conversationId: newConvId,
+    contextId: initialMsgId,
+    senderDevice: finderLocal,
+    seqNum: 1,
+    recipientDevices: [...keyedBody.ownerDevices, ...keyedBody.myDevices],
+    payload: { v: 1, type: 'text', text: initialText } satisfies DecryptedConnectPayload,
+  });
+
+  const postInitialMsgRes = await fetch(`${baseUrl}/api/connect/conversations/${newConvId}/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: activeFinder.cookie,
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    body: JSON.stringify({
+      messageId: initialMsgId,
+      messageKind: 'chat',
+      envelope: initialEnv,
+    }),
+  });
+  assert.equal(postInitialMsgRes.status, 201);
+
+  // 6. Calling initiate again returns existing conversation with hasExistingChatMessages = true (preventing duplicate conversation & duplicate initial message)
+  const secondInitiateRes = await fetch(`${baseUrl}/api/connect/conversations/initiate`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: activeFinder.cookie,
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    body: JSON.stringify({ itemId: lostItemId }),
+  });
+  assert.equal(secondInitiateRes.status, 200);
+  const secondInitiateBody = (await secondInitiateRes.json()) as {
+    created: boolean;
+    hasExistingChatMessages: boolean;
+    conversation: { id: string };
+  };
+  assert.equal(secondInitiateBody.created, false);
+  assert.equal(secondInitiateBody.hasExistingChatMessages, true);
+  assert.equal(secondInitiateBody.conversation.id, newConvId);
+});
+

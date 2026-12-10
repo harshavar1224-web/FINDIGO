@@ -35,24 +35,36 @@ export async function apiRequest<T>(
 
   const text = await res.text();
   let data: Record<string, unknown> = {};
+  let jsonParseFailed = false;
   if (text) {
     try {
-      data = JSON.parse(text) as Record<string, unknown>;
+      const parsed = JSON.parse(text) as unknown;
+      if (parsed && typeof parsed === 'object') {
+        data = parsed as Record<string, unknown>;
+      } else {
+        jsonParseFailed = true;
+      }
     } catch {
+      jsonParseFailed = true;
       data = { error: text };
     }
   }
 
   if (!res.ok) {
-    throw new ApiError(
-      (typeof data.error === 'string' && data.error) || `Request failed (${res.status})`,
-      res.status,
-      {
-        failureStage: typeof data.failureStage === 'string' ? data.failureStage : undefined,
-        requestId: typeof data.requestId === 'string' ? data.requestId : undefined,
-        rateLimited: typeof data.rateLimited === 'boolean' ? data.rateLimited : undefined,
-      }
-    );
+    const rawErr = typeof data.error === 'string' ? data.error : '';
+    const cleanErr =
+      rawErr && !rawErr.trim().startsWith('<!') && !rawErr.trim().startsWith('<html')
+        ? rawErr
+        : `Request failed (${res.status})`;
+    throw new ApiError(cleanErr, res.status, {
+      failureStage: typeof data.failureStage === 'string' ? data.failureStage : undefined,
+      requestId: typeof data.requestId === 'string' ? data.requestId : undefined,
+      rateLimited: typeof data.rateLimited === 'boolean' ? data.rateLimited : undefined,
+    });
+  }
+
+  if (jsonParseFailed) {
+    throw new ApiError('Unable to load server response. Please try again.', 502);
   }
 
   return data as T;

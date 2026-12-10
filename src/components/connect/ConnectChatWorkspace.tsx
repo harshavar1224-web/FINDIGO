@@ -255,13 +255,21 @@ export function ConnectChatWorkspace({ initialConversationId = null }: ConnectCh
 
   const deviceLookup = useMemo(() => {
     const map = new Map<string, UserDevicePublic>();
-    for (const d of myDevices) map.set(d.id, d);
-    for (const d of counterpartyDevices) map.set(d.id, d);
+    for (const d of Array.isArray(myDevices) ? myDevices : []) {
+      if (d?.id) map.set(d.id, d);
+    }
+    for (const d of Array.isArray(counterpartyDevices) ? counterpartyDevices : []) {
+      if (d?.id) map.set(d.id, d);
+    }
     return map;
   }, [myDevices, counterpartyDevices]);
 
   const activeRecipientDevices = useMemo(
-    () => [...myDevices, ...counterpartyDevices].filter((d) => !d.revokedAt),
+    () =>
+      [
+        ...(Array.isArray(myDevices) ? myDevices : []),
+        ...(Array.isArray(counterpartyDevices) ? counterpartyDevices : []),
+      ].filter((d): d is UserDevicePublic => Boolean(d && d.id && !d.revokedAt)),
     [myDevices, counterpartyDevices]
   );
 
@@ -273,14 +281,15 @@ export function ConnectChatWorkspace({ initialConversationId = null }: ConnectCh
         ensureRegisteredLocalDevice(user.id),
         apiRequest<{ conversations: ConnectConversationView[] }>('/api/connect/conversations'),
       ]);
+      const safeConvs = Array.isArray(convRes?.conversations) ? convRes.conversations : [];
       setLocalDevice(ld);
-      setConversations(convRes.conversations);
+      setConversations(safeConvs);
       setSelectedId((prev) => {
-        if (initialConversationId && convRes.conversations.some((c) => c.id === initialConversationId)) {
+        if (initialConversationId && safeConvs.some((c) => c.id === initialConversationId)) {
           return initialConversationId;
         }
-        if (prev && convRes.conversations.some((c) => c.id === prev)) return prev;
-        return convRes.conversations[0]?.id ?? null;
+        if (prev && safeConvs.some((c) => c.id === prev)) return prev;
+        return safeConvs[0]?.id ?? null;
       });
     } catch {
       // handled cleanly in empty state
@@ -348,7 +357,8 @@ export function ConnectChatWorkspace({ initialConversationId = null }: ConnectCh
       }
 
       const decryptedEdits: Array<{ text: string; editedAt: string }> = [];
-      for (const rev of raw.editHistory) {
+      const safeEditHistory = Array.isArray(raw.editHistory) ? raw.editHistory : [];
+      for (const rev of safeEditHistory) {
         try {
           const revDec = await decryptEnvelopeWithDevice<DecryptedConnectPayload>({
             conversationId: convId,
@@ -373,7 +383,8 @@ export function ConnectChatWorkspace({ initialConversationId = null }: ConnectCh
       }
 
       const decryptedReactions: Array<{ id: string; userId: string; emoji: string }> = [];
-      for (const rx of raw.reactions) {
+      const safeReactions = Array.isArray(raw.reactions) ? raw.reactions : [];
+      for (const rx of safeReactions) {
         try {
           const rxDec = await decryptEnvelopeWithDevice<{ emoji: string }>({
             conversationId: convId,
@@ -436,21 +447,27 @@ export function ConnectChatWorkspace({ initialConversationId = null }: ConnectCh
         ),
       ]);
 
-      const mine = user.id === keysRes.finderId ? keysRes.finderDevices : keysRes.ownerDevices;
-      const other = user.id === keysRes.finderId ? keysRes.ownerDevices : keysRes.finderDevices;
+      const finderDevices = Array.isArray(keysRes?.finderDevices) ? keysRes.finderDevices : [];
+      const ownerDevices = Array.isArray(keysRes?.ownerDevices) ? keysRes.ownerDevices : [];
+      const mine = user.id === keysRes?.finderId ? finderDevices : ownerDevices;
+      const other = user.id === keysRes?.finderId ? ownerDevices : finderDevices;
       setMyDevices(mine);
       setCounterpartyDevices(other);
 
       const lookup = new Map<string, UserDevicePublic>();
-      for (const d of [...mine, ...other]) lookup.set(d.id, d);
+      for (const d of [...mine, ...other]) {
+        if (d?.id) lookup.set(d.id, d);
+      }
 
+      const safeMessages = Array.isArray(msgRes?.messages) ? msgRes.messages : [];
       const decMsgs = await Promise.all(
-        msgRes.messages.map((m) => decryptMessageRecord(m, convId, ld, lookup))
+        safeMessages.map((m) => decryptMessageRecord(m, convId, ld, lookup))
       );
       setMessages(decMsgs);
 
+      const safeSessions = Array.isArray(locRes?.sessions) ? locRes.sessions : [];
       const decLocs: DecryptedLocationState[] = await Promise.all(
-        locRes.sessions.map(async (s) => {
+        safeSessions.map(async (s) => {
           try {
             const dec = await decryptEnvelopeWithDevice<DecryptedConnectPayload>({
               conversationId: convId,
@@ -467,8 +484,9 @@ export function ConnectChatWorkspace({ initialConversationId = null }: ConnectCh
       );
       setLocationSessions(decLocs);
 
+      const safeVerifications = Array.isArray(verRes?.verifications) ? verRes.verifications : [];
       const decVers: DecryptedVerificationItem[] = await Promise.all(
-        verRes.verifications.map(async (v) => {
+        safeVerifications.map(async (v) => {
           const item: DecryptedVerificationItem = { record: v };
           try {
             const q = await decryptEnvelopeWithDevice<DecryptedConnectPayload>({
@@ -515,8 +533,9 @@ export function ConnectChatWorkspace({ initialConversationId = null }: ConnectCh
       );
       setVerifications(decVers);
 
+      const safeHandovers = Array.isArray(handRes?.handovers) ? handRes.handovers : [];
       const decHands: DecryptedHandoverItem[] = await Promise.all(
-        handRes.handovers.map(async (h) => {
+        safeHandovers.map(async (h) => {
           try {
             const p = await decryptEnvelopeWithDevice<DecryptedConnectPayload>({
               conversationId: convId,
@@ -812,7 +831,11 @@ export function ConnectChatWorkspace({ initialConversationId = null }: ConnectCh
     const trimmed = draft.trim();
     if (!trimmed) return;
 
-    if (counterpartyDevices.filter((d) => !d.revokedAt).length === 0) {
+    if (
+      (Array.isArray(counterpartyDevices) ? counterpartyDevices : []).filter(
+        (d) => Boolean(d) && !d.revokedAt
+      ).length === 0
+    ) {
       pushToast(
         'error',
         `${activeConv.counterparty.fullName} has not registered an active E2EE device key yet. They will automatically register when opening FINDIGO.`

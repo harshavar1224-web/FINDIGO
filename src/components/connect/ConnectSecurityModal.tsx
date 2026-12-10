@@ -255,7 +255,7 @@ export function ConnectSecurityModal({
               <div className="flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-[#1A2D42]" />
                 <h3 className="text-sm font-display font-bold text-[#1A2D42]">
-                  Your Encryption Devices ({myDevices.filter((d) => !d.revokedAt).length} active)
+                  Your Encryption Devices ({(Array.isArray(myDevices) ? myDevices : []).filter((d) => Boolean(d) && !d.revokedAt).length} active)
                 </h3>
               </div>
               <button
@@ -270,7 +270,7 @@ export function ConnectSecurityModal({
             </div>
 
             <div className="space-y-2">
-              {myDevices.map((dev) => {
+              {(Array.isArray(myDevices) ? myDevices : []).map((dev) => {
                 const isCurrent = dev.id === localDeviceId;
                 const isRevoked = Boolean(dev.revokedAt);
                 return (
@@ -320,16 +320,16 @@ export function ConnectSecurityModal({
           <section className="rounded-2xl border border-[#C5CDD1] bg-white p-4 space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#64717D]">
               {conversation.counterparty.fullName}&apos;s Verified Devices (
-              {counterpartyDevices.filter((d) => !d.revokedAt).length} active)
+              {(Array.isArray(counterpartyDevices) ? counterpartyDevices : []).filter((d) => Boolean(d) && !d.revokedAt).length} active)
             </h3>
-            {counterpartyDevices.filter((d) => !d.revokedAt).length === 0 ? (
+            {(Array.isArray(counterpartyDevices) ? counterpartyDevices : []).filter((d) => Boolean(d) && !d.revokedAt).length === 0 ? (
               <p className="text-xs text-[#8B353B]">
                 Counterparty currently has no active E2EE device key registered. Messages cannot be wrapped until they sign in on FINDIGO CONNECT.
               </p>
             ) : (
               <div className="space-y-1.5">
-                {counterpartyDevices
-                  .filter((d) => !d.revokedAt)
+                {(Array.isArray(counterpartyDevices) ? counterpartyDevices : [])
+                  .filter((d) => Boolean(d) && !d.revokedAt)
                   .map((dev) => (
                     <div
                       key={dev.id}

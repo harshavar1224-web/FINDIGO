@@ -112,8 +112,9 @@ export function computeSafetyNumber(
     uid: string,
     devs: Array<Pick<UserDevicePublic, 'identitySigPub' | 'identityDhPub' | 'revokedAt'>>
   ) => {
-    const active = devs
-      .filter((d) => !d.revokedAt)
+    const safeDevs = Array.isArray(devs) ? devs : [];
+    const active = safeDevs
+      .filter((d) => Boolean(d) && !d.revokedAt)
       .map((d) => `${d.identitySigPub}:${d.identityDhPub}`)
       .sort();
     return `${uid}|${active.join(',')}`;
@@ -303,9 +304,15 @@ export async function encryptEnvelopeForDevices(
   params: EncryptEnvelopeParams
 ): Promise<E2eeEncryptedEnvelope> {
   const { conversationId, contextId, senderDevice, recipientDevices, payload, seqNum } = params;
-  const activeDevices = recipientDevices.filter((d) => !d.revokedAt);
+  if (!conversationId || !contextId || !senderDevice?.deviceId) {
+    throw new Error('Secure conversation setup is incomplete.');
+  }
+  if (!Array.isArray(recipientDevices)) {
+    throw new Error('Unable to load recipient security information. Please try again.');
+  }
+  const activeDevices = recipientDevices.filter((d) => Boolean(d) && !d.revokedAt);
   if (activeDevices.length === 0) {
-    throw new Error('No active verified recipient devices are registered yet for end-to-end encryption.');
+    throw new Error('Secure conversation setup is incomplete. No active verified recipient encryption keys are registered.');
   }
 
   const subtle = getSubtle();

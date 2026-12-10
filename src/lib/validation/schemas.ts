@@ -249,6 +249,7 @@ export const rotateDeviceKeysSchema = z.object({
 
 export const initiateConnectConversationSchema = z.object({
   itemId: z.string().min(1).max(120),
+  initialMessageId: z.string().min(8).max(120).optional(),
   initialEnvelope: e2eeEnvelopeSchema.optional(),
 });
 

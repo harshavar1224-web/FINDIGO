@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { db } from './db.ts';
 import { encryptSensitiveJson, hashPassword } from './security.ts';
 import { calculateCandidateMatch } from '../lib/matching/engine.ts';
+import { generateLocalDeviceIdentity } from '../lib/crypto/e2ee.ts';
 import type { AiAnalysisResult, ItemReport } from '../types/reclaim.ts';
 
 export const DEMO_USERS = {
@@ -55,6 +56,49 @@ function makeAi(partial: Partial<AiAnalysisResult>): AiAnalysisResult {
   };
 }
 
+function ensureDemoUserEncryptionDevices(): void {
+  const checkActive = db.prepare(
+    'SELECT COUNT(*) as c FROM user_devices WHERE user_id = ? AND revoked_at IS NULL'
+  );
+  const checkProfile = db.prepare('SELECT id FROM profiles WHERE id = ?');
+  const insertDevice = db.prepare(
+    `INSERT INTO user_devices (
+      id, user_id, device_label, identity_dh_pub, identity_sig_pub,
+      signed_prekey_pub, signed_prekey_sig, signed_prekey_id,
+      one_time_prekeys_json, fingerprint, revoked_at, created_at, last_seen_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+  );
+  const now = new Date().toISOString();
+
+  for (const u of Object.values(DEMO_USERS)) {
+    const profileExists = checkProfile.get(u.id);
+    if (!profileExists) continue;
+    const activeRow = checkActive.get(u.id) as { c?: number } | undefined;
+    if (Number(activeRow?.c ?? 0) > 0) continue;
+
+    const bundle = generateLocalDeviceIdentity(u.id, `${u.fullName} · Verified E2EE Node`);
+    insertDevice.run(
+      bundle.deviceId,
+      u.id,
+      bundle.deviceLabel,
+      bundle.identityDhPub,
+      bundle.identitySigPub,
+      bundle.signedPrekeyPub,
+      bundle.signedPrekeySig,
+      bundle.signedPrekeyId,
+      JSON.stringify(
+        bundle.oneTimePrekeys.map((otp) => ({
+          id: otp.id,
+          pubKey: otp.pubKey,
+        }))
+      ),
+      bundle.fingerprint,
+      now,
+      now
+    );
+  }
+}
+
 export function seedDemoDatabase(): void {
   const existingCount = db.prepare('SELECT COUNT(*) as c FROM profiles').get();
   if (existingCount && Number(existingCount.c) > 0) {
@@ -74,6 +118,7 @@ export function seedDemoDatabase(): void {
     db.prepare(
       "UPDATE audit_logs SET entity_id = 'findigo-db' WHERE entity_id = 'reclaim-db'"
     ).run();
+    ensureDemoUserEncryptionDevices();
     return;
   }
 
@@ -87,6 +132,7 @@ export function seedDemoDatabase(): void {
   for (const u of Object.values(DEMO_USERS)) {
     insertProfile.run(u.id, u.fullName, u.email, hashPassword(u.pass), u.role, now);
   }
+  ensureDemoUserEncryptionDevices();
 
   // Seed 8+ core sample items covering Strong, 2 Likely, Possible, Rejected, Completed Recovery, Pending Verification, and College ID
   const items: Array<ItemReport & { isDemo: boolean }> = [
