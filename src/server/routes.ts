@@ -76,6 +76,28 @@ import {
   computeUserDashboardStats,
 } from '../lib/verification/evaluator.ts';
 import type { MatchRecord, PlatformStats } from '../types/reclaim.ts';
+import { isIndiaCountry, isWithinIndia } from '../types/reclaim.ts';
+
+function validateIndianLocation(d: {
+  latitude?: number | null;
+  longitude?: number | null;
+  country?: string;
+}): string | null {
+  if (
+    d.latitude !== null &&
+    d.latitude !== undefined &&
+    d.longitude !== null &&
+    d.longitude !== undefined
+  ) {
+    if (!isWithinIndia(d.latitude, d.longitude)) {
+      return 'Please select a location within India.';
+    }
+  }
+  if (d.country && !isIndiaCountry(d.country)) {
+    return 'Please select a location within India.';
+  }
+  return null;
+}
 
 export const apiRouter = Router();
 
@@ -324,6 +346,12 @@ apiRouter.post('/reports/lost', requireAuth, rateLimit('reports', 20, 60_000), a
   }
 
   const d = parsed.data;
+  const indiaErr = validateIndianLocation(d);
+  if (indiaErr) {
+    res.status(400).json({ error: indiaErr });
+    return;
+  }
+
   const id = crypto.randomUUID();
   const ref = `REC-${Math.floor(3000 + Math.random() * 6900)}`;
   const now = new Date().toISOString();
@@ -339,6 +367,12 @@ apiRouter.post('/reports/lost', requireAuth, rateLimit('reports', 20, 60_000), a
     description: d.description,
     distinctiveFeatures: d.distinctiveFeatures,
     generalLocation: d.generalLocation,
+    formattedAddress: d.formattedAddress,
+    area: d.area,
+    city: d.city,
+    district: d.district,
+    state: d.state,
+    postalCode: d.postalCode,
     referenceCode: ref,
   });
 
@@ -347,10 +381,10 @@ apiRouter.post('/reports/lost', requireAuth, rateLimit('reports', 20, 60_000), a
       id, reference_code, owner_id, report_type, item_name, category, custom_category, brand,
       primary_color, secondary_color, item_type, model_info, description, distinctive_features,
       confidential_attributes, image_urls_json, reported_at, approximate_time, general_location,
-      location_type, latitude, longitude, formatted_address, place_name, area, city, state, country,
+      location_type, latitude, longitude, formatted_address, place_name, street, area, city, district, state, postal_code, country,
       location_selected_at, custody_status, contact_method, status,
       public_visible, search_index_text, is_demo, created_at, updated_at
-    ) VALUES (?, ?, ?, 'lost', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'owner_seeking', ?, 'LOST', 1, ?, 0, ?, ?)`
+    ) VALUES (?, ?, ?, 'lost', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'owner_seeking', ?, 'LOST', 1, ?, 0, ?, ?)`
   ).run(
     id,
     ref,
@@ -375,10 +409,13 @@ apiRouter.post('/reports/lost', requireAuth, rateLimit('reports', 20, 60_000), a
     d.longitude ?? null,
     d.formattedAddress || '',
     d.placeName || '',
+    d.street || '',
     d.area || '',
     d.city || '',
+    d.district || '',
     d.state || '',
-    d.country || '',
+    d.postalCode || '',
+    d.country || (d.latitude !== null && d.latitude !== undefined ? 'India' : ''),
     d.locationSelectedAt || (d.latitude ? now : null),
     d.contactMethod,
     searchIndexText,
@@ -411,6 +448,12 @@ apiRouter.post('/reports/found', requireAuth, rateLimit('reports', 20, 60_000), 
   }
 
   const d = parsed.data;
+  const indiaErr = validateIndianLocation(d);
+  if (indiaErr) {
+    res.status(400).json({ error: indiaErr });
+    return;
+  }
+
   const id = crypto.randomUUID();
   const ref = `REC-${Math.floor(3000 + Math.random() * 6900)}`;
   const now = new Date().toISOString();
@@ -426,6 +469,12 @@ apiRouter.post('/reports/found', requireAuth, rateLimit('reports', 20, 60_000), 
     description: d.description,
     distinctiveFeatures: d.distinctiveFeatures,
     generalLocation: d.generalLocation,
+    formattedAddress: d.formattedAddress,
+    area: d.area,
+    city: d.city,
+    district: d.district,
+    state: d.state,
+    postalCode: d.postalCode,
     referenceCode: ref,
   });
 
@@ -434,9 +483,10 @@ apiRouter.post('/reports/found', requireAuth, rateLimit('reports', 20, 60_000), 
       id, reference_code, owner_id, report_type, item_name, category, custom_category, brand,
       primary_color, secondary_color, item_type, model_info, description, distinctive_features,
       confidential_attributes, image_urls_json, reported_at, approximate_time, general_location,
-      location_type, latitude, longitude, custody_status, contact_method, status,
+      location_type, latitude, longitude, formatted_address, place_name, street, area, city, district, state, postal_code, country,
+      location_selected_at, custody_status, contact_method, status,
       public_visible, search_index_text, is_demo, created_at, updated_at
-    ) VALUES (?, ?, ?, 'found', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 1, ?, 0, ?, ?)`
+    ) VALUES (?, ?, ?, 'found', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 1, ?, 0, ?, ?)`
   ).run(
     id,
     ref,
@@ -459,6 +509,16 @@ apiRouter.post('/reports/found', requireAuth, rateLimit('reports', 20, 60_000), 
     d.locationType,
     d.latitude ?? null,
     d.longitude ?? null,
+    d.formattedAddress || '',
+    d.placeName || '',
+    d.street || '',
+    d.area || '',
+    d.city || '',
+    d.district || '',
+    d.state || '',
+    d.postalCode || '',
+    d.country || (d.latitude !== null && d.latitude !== undefined ? 'India' : ''),
+    d.locationSelectedAt || (d.latitude ? now : null),
     d.custodyStatus,
     d.contactMethod,
     searchIndexText,
@@ -537,8 +597,11 @@ apiRouter.get('/reports', optionalAuth, (req: AuthedRequest, res) => {
     params.push(reportType);
   }
   if (location && location.trim()) {
-    where.push('LOWER(general_location) LIKE ?');
-    params.push(`%${location.trim().toLowerCase()}%`);
+    const locTerm = `%${location.trim().toLowerCase()}%`;
+    where.push(
+      '(LOWER(general_location) LIKE ? OR LOWER(formatted_address) LIKE ? OR LOWER(place_name) LIKE ? OR LOWER(area) LIKE ? OR LOWER(city) LIKE ? OR LOWER(district) LIKE ? OR LOWER(state) LIKE ?)'
+    );
+    params.push(locTerm, locTerm, locTerm, locTerm, locTerm, locTerm, locTerm);
   }
   if (dateFrom) {
     where.push('reported_at >= ?');
@@ -606,7 +669,7 @@ apiRouter.get('/reports', optionalAuth, (req: AuthedRequest, res) => {
     if (terms.length > 0) {
       items = items
         .map((item) => {
-          const hay = `${item.itemName} ${item.category} ${item.customCategory ?? ''} ${item.brand} ${item.primaryColor} ${item.itemType ?? ''} ${item.modelInfo ?? ''} ${item.description} ${item.distinctiveFeatures} ${item.generalLocation} ${item.referenceCode}`.toLowerCase();
+          const hay = `${item.itemName} ${item.category} ${item.customCategory ?? ''} ${item.brand} ${item.primaryColor} ${item.itemType ?? ''} ${item.modelInfo ?? ''} ${item.description} ${item.distinctiveFeatures} ${item.generalLocation} ${item.formattedAddress ?? ''} ${item.placeName ?? ''} ${item.area ?? ''} ${item.city ?? ''} ${item.district ?? ''} ${item.state ?? ''} ${item.postalCode ?? ''} ${item.referenceCode}`.toLowerCase();
           const hits = terms.filter((t) => hay.includes(t)).length;
           return { item, hits };
         })
@@ -885,6 +948,29 @@ apiRouter.patch('/reports/:id', requireAuth, (req: AuthedRequest, res) => {
   const nextReportedAt = d.reportedAt ?? existing.reportedAt;
   const nextApproxTime = d.approximateTime ?? existing.approximateTime;
 
+  const nextLat = d.latitude !== undefined ? d.latitude : existing.latitude;
+  const nextLng = d.longitude !== undefined ? d.longitude : existing.longitude;
+  const nextFormattedAddress = d.formattedAddress !== undefined ? d.formattedAddress : (existing.formattedAddress || '');
+  const nextPlaceName = d.placeName !== undefined ? d.placeName : (existing.placeName || '');
+  const nextStreet = d.street !== undefined ? d.street : (existing.street || '');
+  const nextArea = d.area !== undefined ? d.area : (existing.area || '');
+  const nextCity = d.city !== undefined ? d.city : (existing.city || '');
+  const nextDistrict = d.district !== undefined ? d.district : (existing.district || '');
+  const nextState = d.state !== undefined ? d.state : (existing.state || '');
+  const nextPostalCode = d.postalCode !== undefined ? d.postalCode : (existing.postalCode || '');
+  const nextCountry = d.country !== undefined ? d.country : (existing.country || '');
+  const nextLocTimestamp = d.locationSelectedAt !== undefined ? d.locationSelectedAt : (existing.locationSelectedAt || null);
+
+  const indiaErr = validateIndianLocation({
+    latitude: nextLat,
+    longitude: nextLng,
+    country: nextCountry,
+  });
+  if (indiaErr) {
+    res.status(400).json({ error: indiaErr });
+    return;
+  }
+
   const nextSearchIndex = nextPublicVisible
     ? buildSearchIndexText({
         itemName: nextItemName,
@@ -898,25 +984,21 @@ apiRouter.patch('/reports/:id', requireAuth, (req: AuthedRequest, res) => {
         description: nextDesc,
         distinctiveFeatures: nextFeatures,
         generalLocation: nextLoc,
+        formattedAddress: nextFormattedAddress,
+        area: nextArea,
+        city: nextCity,
+        district: nextDistrict,
+        state: nextState,
+        postalCode: nextPostalCode,
         referenceCode: existing.referenceCode,
       })
     : '';
-
-  const nextLat = d.latitude !== undefined ? d.latitude : existing.latitude;
-  const nextLng = d.longitude !== undefined ? d.longitude : existing.longitude;
-  const nextFormattedAddress = d.formattedAddress !== undefined ? d.formattedAddress : (existing.formattedAddress || '');
-  const nextPlaceName = d.placeName !== undefined ? d.placeName : (existing.placeName || '');
-  const nextArea = d.area !== undefined ? d.area : (existing.area || '');
-  const nextCity = d.city !== undefined ? d.city : (existing.city || '');
-  const nextState = d.state !== undefined ? d.state : (existing.state || '');
-  const nextCountry = d.country !== undefined ? d.country : (existing.country || '');
-  const nextLocTimestamp = d.locationSelectedAt !== undefined ? d.locationSelectedAt : (existing.locationSelectedAt || null);
 
   db.prepare(
     `UPDATE items
      SET item_name = ?, category = ?, custom_category = ?, brand = ?, primary_color = ?, secondary_color = ?,
          item_type = ?, model_info = ?, description = ?, distinctive_features = ?, general_location = ?,
-         latitude = ?, longitude = ?, formatted_address = ?, place_name = ?, area = ?, city = ?, state = ?, country = ?, location_selected_at = ?,
+         latitude = ?, longitude = ?, formatted_address = ?, place_name = ?, street = ?, area = ?, city = ?, district = ?, state = ?, postal_code = ?, country = ?, location_selected_at = ?,
          reported_at = ?, approximate_time = ?, status = ?, public_visible = ?, search_index_text = ?,
          archived_at = CASE WHEN ? IN ('ARCHIVED', 'OWNER_ARCHIVE') THEN COALESCE(archived_at, ?) ELSE archived_at END,
          updated_at = ?
@@ -937,9 +1019,12 @@ apiRouter.patch('/reports/:id', requireAuth, (req: AuthedRequest, res) => {
     nextLng,
     nextFormattedAddress,
     nextPlaceName,
+    nextStreet,
     nextArea,
     nextCity,
+    nextDistrict,
     nextState,
+    nextPostalCode,
     nextCountry,
     nextLocTimestamp,
     nextReportedAt,
@@ -1697,7 +1782,7 @@ apiRouter.post('/messages', requireAuth, rateLimit('messages', 30, 60_000), (req
 // --- ADMIN CONSOLE (ROLE-GUARDED ON SERVER) ---
 apiRouter.get('/admin/overview', requireAdmin, (_req: AuthedRequest, res) => {
   const users = db
-    .prepare('SELECT id, full_name, email, avatar_url, role, contact_preference, is_suspended, created_at FROM profiles ORDER BY created_at DESC')
+    .prepare('SELECT id, full_name, email, avatar_url, role, contact_preference, show_overview, is_suspended, created_at FROM profiles ORDER BY created_at DESC')
     .all()
     .map(mapProfileRow);
 
@@ -1779,11 +1864,14 @@ apiRouter.patch('/admin/reports/:id', requireAdmin, (req: AuthedRequest, res) =>
     res.status(400).json({ error: 'Invalid moderation status.' });
     return;
   }
-  db.prepare('UPDATE items SET status = ?, updated_at = ? WHERE id = ?').run(
+  const publicVisible = status === 'active' ? 1 : 0;
+  db.prepare('UPDATE items SET status = ?, public_visible = ?, updated_at = ? WHERE id = ?').run(
     status,
+    publicVisible,
     new Date().toISOString(),
     req.params.id
   );
+  invalidatePublicQueryCache();
   recordAuditLog(req.user!.id, `ADMIN_REPORT_${status.toUpperCase()}`, 'item', req.params.id);
   res.json({ ok: true });
 });
@@ -1820,9 +1908,9 @@ apiRouter.post('/agent/chat', requireAuth, async (req: AuthedRequest, res) => {
        JOIN matches m ON m.id = rc.match_id
        JOIN items li ON li.id = m.lost_item_id
        JOIN items fi ON fi.id = m.found_item_id
-       WHERE rc.owner_id = ? OR rc.finder_id = ? OR li.owner_id = ? OR fi.owner_id = ?`
+       WHERE li.owner_id = ? OR fi.owner_id = ?`
     )
-    .all(userId, userId, userId, userId)
+    .all(userId, userId)
     .map((r) => mapRecoveryRow(r));
 
   const contextData = {
@@ -1889,8 +1977,226 @@ export function serveUploadHandler(filename: string): string | null {
   return safePath;
 }
 
-// In-memory cache for geocoding queries to avoid duplicate API calls
-const geocodeCache = new Map<string, Record<string, unknown>>();
+// In-memory cache for geocoding & India place search to avoid redundant external lookups
+interface GeoLocationPayload {
+  latitude: number;
+  longitude: number;
+  formattedAddress: string;
+  placeName: string;
+  street: string;
+  area: string;
+  city: string;
+  district: string;
+  state: string;
+  postalCode: string;
+  country: string;
+  countryCode: string;
+}
+
+const geocodeCache = new Map<string, GeoLocationPayload>();
+const osmPlaceCache = new Map<string, GeoLocationPayload>();
+
+const NOMINATIM_HEADERS = {
+  'User-Agent': 'FINDIGO-LostAndFound/1.0 (+https://findigo.app)',
+  Accept: 'application/json',
+};
+
+interface NominatimAddress {
+  amenity?: string;
+  building?: string;
+  university?: string;
+  college?: string;
+  school?: string;
+  railway?: string;
+  station?: string;
+  hospital?: string;
+  tourism?: string;
+  leisure?: string;
+  shop?: string;
+  house_number?: string;
+  road?: string;
+  pedestrian?: string;
+  footway?: string;
+  neighbourhood?: string;
+  quarter?: string;
+  residential?: string;
+  suburb?: string;
+  village?: string;
+  town?: string;
+  city?: string;
+  municipality?: string;
+  city_district?: string;
+  state_district?: string;
+  county?: string;
+  state?: string;
+  postcode?: string;
+  country?: string;
+  country_code?: string;
+}
+
+interface NominatimItem {
+  osm_type?: string;
+  osm_id?: number;
+  lat: string;
+  lon: string;
+  name?: string;
+  display_name?: string;
+  address?: NominatimAddress;
+  error?: string;
+}
+
+function parseGoogleAddressComponents(
+  lat: number,
+  lng: number,
+  formattedAddress: string,
+  explicitName: string | undefined,
+  comps: Array<{ long_name: string; short_name: string; types: string[] }>
+): GeoLocationPayload {
+  const findComp = (type: string) => comps.find((c) => c.types.includes(type));
+  const findType = (type: string) => findComp(type)?.long_name || '';
+
+  const streetNumber = findType('street_number');
+  const route = findType('route');
+  const street = [streetNumber, route].filter(Boolean).join(' ');
+
+  const area =
+    findType('sublocality_level_2') ||
+    findType('sublocality_level_1') ||
+    findType('sublocality') ||
+    findType('neighborhood') ||
+    findType('colloquial_area') ||
+    '';
+
+  const city =
+    findType('locality') ||
+    findType('postal_town') ||
+    findType('administrative_area_level_3') ||
+    '';
+
+  const district = findType('administrative_area_level_2') || '';
+  const state = findType('administrative_area_level_1') || '';
+  const postalCode = findType('postal_code') || '';
+  const countryComp = findComp('country');
+  const country = countryComp?.long_name || '';
+  const countryCode = (countryComp?.short_name || '').toLowerCase();
+
+  const placeName =
+    explicitName ||
+    findType('point_of_interest') ||
+    findType('premise') ||
+    findType('establishment') ||
+    findType('subpremise') ||
+    route ||
+    area ||
+    city ||
+    district ||
+    state ||
+    'Selected Location';
+
+  return {
+    latitude: lat,
+    longitude: lng,
+    formattedAddress,
+    placeName,
+    street,
+    area,
+    city: city || district,
+    district,
+    state,
+    postalCode,
+    country,
+    countryCode,
+  };
+}
+
+function parseNominatimResult(lat: number, lng: number, data: NominatimItem): GeoLocationPayload {
+  const addr = data.address || {};
+  const streetName = addr.road || addr.pedestrian || addr.footway || '';
+  const street = [addr.house_number, streetName].filter(Boolean).join(' ');
+  const area =
+    addr.suburb ||
+    addr.neighbourhood ||
+    addr.quarter ||
+    addr.residential ||
+    addr.village ||
+    '';
+  const city =
+    addr.city ||
+    addr.town ||
+    addr.municipality ||
+    addr.city_district ||
+    addr.village ||
+    addr.state_district ||
+    addr.county ||
+    '';
+  const district = addr.state_district || addr.county || '';
+  const state = addr.state || '';
+  const postalCode = addr.postcode || '';
+  const country = addr.country || '';
+  const countryCode = (addr.country_code || '').toLowerCase();
+
+  const placeName =
+    data.name ||
+    addr.amenity ||
+    addr.university ||
+    addr.college ||
+    addr.school ||
+    addr.railway ||
+    addr.station ||
+    addr.hospital ||
+    addr.building ||
+    addr.tourism ||
+    addr.leisure ||
+    addr.shop ||
+    streetName ||
+    area ||
+    city ||
+    district ||
+    state ||
+    'Selected Location';
+
+  const dedupedParts: string[] = [];
+  for (const part of [placeName, street, area, city, district, state, postalCode, country]) {
+    const clean = (part || '').trim();
+    if (clean && !dedupedParts.some((existing) => existing.toLowerCase() === clean.toLowerCase())) {
+      dedupedParts.push(clean);
+    }
+  }
+  const formattedAddress = data.display_name?.trim() || dedupedParts.join(', ');
+
+  return {
+    latitude: lat,
+    longitude: lng,
+    formattedAddress,
+    placeName,
+    street,
+    area,
+    city,
+    district,
+    state,
+    postalCode,
+    country,
+    countryCode,
+  };
+}
+
+async function fetchNominatimReverse(lat: number, lng: number): Promise<GeoLocationPayload | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7000);
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=en`;
+    const response = await fetch(url, {
+      headers: NOMINATIM_HEADERS,
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as NominatimItem;
+    if (data.error || !data.display_name) return null;
+    return parseNominatimResult(lat, lng, data);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 apiRouter.get('/maps/geocode', async (req, res) => {
   const lat = Number(req.query.lat);
@@ -1900,11 +2206,20 @@ apiRouter.get('/maps/geocode', async (req, res) => {
     res.status(400).json({ error: 'Valid latitude and longitude are required' });
     return;
   }
+  if (!isWithinIndia(lat, lng)) {
+    res.status(400).json({ error: 'Please select a location within India.' });
+    return;
+  }
 
   // Cache key rounded to 4 decimals (~11m resolution)
   const cacheKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
-  if (geocodeCache.has(cacheKey)) {
-    res.json(geocodeCache.get(cacheKey));
+  const cached = geocodeCache.get(cacheKey);
+  if (cached) {
+    if (!isIndiaCountry(cached.country, cached.countryCode) || !isWithinIndia(cached.latitude, cached.longitude)) {
+      res.status(400).json({ error: 'Please select a location within India.' });
+      return;
+    }
+    res.json(cached);
     return;
   }
 
@@ -1912,9 +2227,9 @@ apiRouter.get('/maps/geocode', async (req, res) => {
 
   if (apiKey && apiKey !== 'MY_GOOGLE_MAPS_API_KEY') {
     try {
-      const gUrl = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${apiKey}`;
+      const gUrl = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&region=in&language=en&key=${apiKey}`;
       const gRes = await fetch(gUrl);
-      const data = await gRes.json() as {
+      const data = (await gRes.json()) as {
         status?: string;
         results?: Array<{
           formatted_address: string;
@@ -1924,48 +2239,21 @@ apiRouter.get('/maps/geocode', async (req, res) => {
 
       if (data.status === 'OK' && data.results && data.results.length > 0) {
         const first = data.results[0];
-        const comps = first.address_components || [];
+        const parsed = parseGoogleAddressComponents(
+          lat,
+          lng,
+          first.formatted_address,
+          undefined,
+          first.address_components || []
+        );
 
-        const findType = (type: string) => comps.find((c) => c.types.includes(type))?.long_name || '';
+        if (!isIndiaCountry(parsed.country, parsed.countryCode)) {
+          res.status(400).json({ error: 'Please select a location within India.' });
+          return;
+        }
 
-        const placeName =
-          findType('point_of_interest') ||
-          findType('premise') ||
-          findType('establishment') ||
-          findType('subpremise') ||
-          comps[0]?.long_name ||
-          'Selected Location';
-
-        const area =
-          findType('sublocality_level_1') ||
-          findType('sublocality') ||
-          findType('neighborhood') ||
-          findType('colloquial_area') ||
-          '';
-
-        const city =
-          findType('locality') ||
-          findType('postal_town') ||
-          findType('administrative_area_level_2') ||
-          findType('sublocality_level_1') ||
-          '';
-
-        const state = findType('administrative_area_level_1') || '';
-        const country = findType('country') || '';
-
-        const result = {
-          latitude: lat,
-          longitude: lng,
-          formattedAddress: first.formatted_address,
-          placeName,
-          area,
-          city,
-          state,
-          country,
-        };
-
-        geocodeCache.set(cacheKey, result);
-        res.json(result);
+        geocodeCache.set(cacheKey, parsed);
+        res.json(parsed);
         return;
       }
     } catch (err) {
@@ -1973,19 +2261,25 @@ apiRouter.get('/maps/geocode', async (req, res) => {
     }
   }
 
-  // Intelligent fallback for development / offline / quota limits
-  const fallbackResult = {
-    latitude: lat,
-    longitude: lng,
-    formattedAddress: `Pin at Coordinates ${lat.toFixed(5)}, ${lng.toFixed(5)}`,
-    placeName: `Location (${lat.toFixed(3)}, ${lng.toFixed(3)})`,
-    area: 'Area',
-    city: 'City',
-    state: 'State',
-    country: 'Country',
-  };
-  geocodeCache.set(cacheKey, fallbackResult);
-  res.json(fallbackResult);
+  // Real OpenStreetMap Nominatim reverse geocoding (India-verified)
+  try {
+    const nominatimResult = await fetchNominatimReverse(lat, lng);
+    if (nominatimResult) {
+      if (!isIndiaCountry(nominatimResult.country, nominatimResult.countryCode)) {
+        res.status(400).json({ error: 'Please select a location within India.' });
+        return;
+      }
+      geocodeCache.set(cacheKey, nominatimResult);
+      res.json(nominatimResult);
+      return;
+    }
+  } catch (err) {
+    console.warn('OpenStreetMap reverse geocode fetch failed:', err);
+  }
+
+  res.status(404).json({
+    error: 'Address unavailable. Please move the pin or search for a location.',
+  });
 });
 
 apiRouter.get('/maps/autocomplete', async (req, res) => {
@@ -1996,39 +2290,96 @@ apiRouter.get('/maps/autocomplete', async (req, res) => {
   }
 
   const apiKey = process.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY;
-  if (!apiKey || apiKey === 'MY_GOOGLE_MAPS_API_KEY') {
-    res.json({ predictions: [] });
-    return;
+  if (apiKey && apiKey !== 'MY_GOOGLE_MAPS_API_KEY') {
+    try {
+      const lat = req.query.lat ? Number(req.query.lat) : undefined;
+      const lng = req.query.lng ? Number(req.query.lng) : undefined;
+      const locParam =
+        lat && lng && !isNaN(lat) && !isNaN(lng) && isWithinIndia(lat, lng)
+          ? `&location=${lat},${lng}&radius=50000`
+          : '';
+      const url = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(
+        input
+      )}${locParam}&components=country:in&region=in&language=en&key=${apiKey}`;
+
+      const gRes = await fetch(url);
+      const data = (await gRes.json()) as {
+        status?: string;
+        predictions?: Array<{
+          place_id: string;
+          description: string;
+          structured_formatting?: { main_text: string; secondary_text?: string };
+        }>;
+      };
+
+      if (data.status === 'OK' || data.status === 'ZERO_RESULTS') {
+        const predictions = (data.predictions || []).map((p) => ({
+          placeId: p.place_id,
+          description: p.description,
+          mainText: p.structured_formatting?.main_text || p.description,
+          secondaryText: p.structured_formatting?.secondary_text || '',
+        }));
+        res.json({ predictions });
+        return;
+      }
+    } catch (err) {
+      console.warn('Google Place autocomplete fetch failed, falling back to OSM:', err);
+    }
   }
 
+  // Real OpenStreetMap Nominatim search strictly bounded to India
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7000);
   try {
-    const lat = req.query.lat ? Number(req.query.lat) : undefined;
-    const lng = req.query.lng ? Number(req.query.lng) : undefined;
-    const locParam = lat && lng && !isNaN(lat) && !isNaN(lng) ? `&location=${lat},${lng}&radius=50000` : '';
-    const url = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(
       input
-    )}${locParam}&key=${apiKey}`;
+    )}&countrycodes=in&viewbox=68.1623,35.6745,97.3955,6.7471&bounded=1&addressdetails=1&limit=8&accept-language=en`;
 
-    const gRes = await fetch(url);
-    const data = await gRes.json() as {
-      predictions?: Array<{
-        place_id: string;
-        description: string;
-        structured_formatting?: { main_text: string; secondary_text?: string };
-      }>;
-    };
+    const osmRes = await fetch(url, {
+      headers: NOMINATIM_HEADERS,
+      signal: controller.signal,
+    });
+    if (!osmRes.ok) {
+      res.json({ predictions: [] });
+      return;
+    }
+    const items = (await osmRes.json()) as NominatimItem[];
+    const predictions: Array<{
+      placeId: string;
+      description: string;
+      mainText: string;
+      secondaryText: string;
+    }> = [];
 
-    const predictions = (data.predictions || []).map((p) => ({
-      placeId: p.place_id,
-      description: p.description,
-      mainText: p.structured_formatting?.main_text || p.description,
-      secondaryText: p.structured_formatting?.secondary_text || '',
-    }));
+    for (const item of items) {
+      const lat = Number(item.lat);
+      const lng = Number(item.lon);
+      if (!isWithinIndia(lat, lng)) continue;
+      if (!isIndiaCountry(item.address?.country, item.address?.country_code)) continue;
+
+      const parsed = parseNominatimResult(lat, lng, item);
+      const placeId = `osm:${item.osm_type || 'node'}:${item.osm_id || `${lat.toFixed(5)}_${lng.toFixed(5)}`}:${lat.toFixed(6)}:${lng.toFixed(6)}`;
+      osmPlaceCache.set(placeId, parsed);
+
+      const mainText = parsed.placeName || parsed.city || parsed.state || input;
+      const secondaryParts = [parsed.area, parsed.city, parsed.district, parsed.state, parsed.postalCode]
+        .filter((v, idx, arr) => v && v.toLowerCase() !== mainText.toLowerCase() && arr.indexOf(v) === idx);
+      const secondaryText = secondaryParts.join(', ') || parsed.formattedAddress;
+
+      predictions.push({
+        placeId,
+        description: parsed.formattedAddress,
+        mainText,
+        secondaryText,
+      });
+    }
 
     res.json({ predictions });
   } catch (err) {
-    console.warn('Place autocomplete fetch failed:', err);
+    console.warn('OpenStreetMap search autocomplete failed:', err);
     res.json({ predictions: [] });
+  } finally {
+    clearTimeout(timeout);
   }
 });
 
@@ -2039,19 +2390,50 @@ apiRouter.get('/maps/place-details', async (req, res) => {
     return;
   }
 
+  // Handle cached or coordinate-encoded OpenStreetMap India place IDs
+  if (placeId.startsWith('osm:')) {
+    const cached = osmPlaceCache.get(placeId);
+    if (cached) {
+      if (!isWithinIndia(cached.latitude, cached.longitude) || !isIndiaCountry(cached.country, cached.countryCode)) {
+        res.status(400).json({ error: 'Please select a location within India.' });
+        return;
+      }
+      res.json(cached);
+      return;
+    }
+
+    const parts = placeId.split(':');
+    const lat = Number(parts[3]);
+    const lng = Number(parts[4]);
+    if (!isNaN(lat) && !isNaN(lng)) {
+      if (!isWithinIndia(lat, lng)) {
+        res.status(400).json({ error: 'Please select a location within India.' });
+        return;
+      }
+      const reversed = await fetchNominatimReverse(lat, lng);
+      if (reversed && isIndiaCountry(reversed.country, reversed.countryCode)) {
+        osmPlaceCache.set(placeId, reversed);
+        res.json(reversed);
+        return;
+      }
+    }
+    res.status(404).json({ error: 'Place details not found' });
+    return;
+  }
+
   const apiKey = process.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY;
   if (!apiKey || apiKey === 'MY_GOOGLE_MAPS_API_KEY') {
-    res.status(400).json({ error: 'Maps API key is not configured' });
+    res.status(400).json({ error: 'Invalid place reference for active map provider.' });
     return;
   }
 
   try {
     const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${encodeURIComponent(
       placeId
-    )}&fields=geometry,name,formatted_address,address_components&key=${apiKey}`;
+    )}&fields=geometry,name,formatted_address,address_components&language=en&key=${apiKey}`;
 
     const gRes = await fetch(url);
-    const data = await gRes.json() as {
+    const data = (await gRes.json()) as {
       result?: {
         name?: string;
         formatted_address?: string;
@@ -2066,24 +2448,25 @@ apiRouter.get('/maps/place-details', async (req, res) => {
     }
 
     const { lat, lng } = data.result.geometry.location;
-    const comps = data.result.address_components || [];
-    const findType = (type: string) => comps.find((c) => c.types.includes(type))?.long_name || '';
+    if (!isWithinIndia(lat, lng)) {
+      res.status(400).json({ error: 'Please select a location within India.' });
+      return;
+    }
 
-    const area = findType('sublocality_level_1') || findType('sublocality') || findType('neighborhood') || '';
-    const city = findType('locality') || findType('administrative_area_level_2') || '';
-    const state = findType('administrative_area_level_1') || '';
-    const country = findType('country') || '';
+    const parsed = parseGoogleAddressComponents(
+      lat,
+      lng,
+      data.result.formatted_address || '',
+      data.result.name,
+      data.result.address_components || []
+    );
 
-    res.json({
-      latitude: lat,
-      longitude: lng,
-      placeName: data.result.name || 'Selected Location',
-      formattedAddress: data.result.formatted_address || '',
-      area,
-      city,
-      state,
-      country,
-    });
+    if (!isIndiaCountry(parsed.country, parsed.countryCode)) {
+      res.status(400).json({ error: 'Please select a location within India.' });
+      return;
+    }
+
+    res.json(parsed);
   } catch (err) {
     console.warn('Place details fetch failed:', err);
     res.status(500).json({ error: 'Failed to retrieve place details' });

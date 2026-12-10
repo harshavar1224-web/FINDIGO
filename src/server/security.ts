@@ -175,7 +175,7 @@ export function extractSessionUser(req: Request): UserProfile | null {
   if (!payload) return null;
 
   const row = db
-    .prepare('SELECT id, full_name, email, avatar_url, role, contact_preference, is_suspended, created_at FROM profiles WHERE id = ?')
+    .prepare('SELECT id, full_name, email, avatar_url, role, contact_preference, show_overview, is_suspended, created_at FROM profiles WHERE id = ?')
     .get(payload.userId);
   if (!row) return null;
   const user = mapProfileRow(row);

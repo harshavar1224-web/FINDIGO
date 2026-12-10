@@ -10,23 +10,23 @@ interface LocationComboboxProps {
 }
 
 const SUGGESTED_LOCATIONS = [
-  'Central University Library — North Wing',
-  'Doe Memorial Reading Hall',
-  'Student Union Atrium',
-  'Science Quad Crosswalk',
-  'Engineering Auditorium',
-  'Architecture Studio Building',
-  'Northgate Coffee Roasters',
-  'Recreational Sports Center',
-  'Campus Transit Hub & Plaza',
-  'Downtown Metro Station Concourse',
+  'Indiranagar 100 Feet Road, Bengaluru, Karnataka',
+  'MG Road Metro Station Concourse, Bengaluru, Karnataka',
+  'Tirupati Central Railway Station, Tirupati, Andhra Pradesh',
+  'HITEC City Cyber Towers Plaza, Hyderabad, Telangana',
+  'T. Nagar Pondy Bazaar, Chennai, Tamil Nadu',
+  'Connaught Place Block B, New Delhi, Delhi',
+  'Bandra-Kurla Complex Promenade, Mumbai, Maharashtra',
+  'Shivajinagar Transit Hub, Pune, Maharashtra',
+  'Anna University Central Library, Chennai, Tamil Nadu',
+  'IISc Main Campus Auditorium, Bengaluru, Karnataka',
 ];
 
 export function LocationCombobox({
   id,
   value,
   onChange,
-  placeholder = 'e.g. Central Library 2nd Floor or Student Union',
+  placeholder = 'e.g. Indiranagar Metro, Bengaluru or Central Bus Stand, Tirupati',
   hasError = false,
 }: LocationComboboxProps) {
   const [open, setOpen] = useState(false);

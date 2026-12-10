@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { KeyRound, ShieldCheck, UserCheck } from 'lucide-react';
 import { apiRequest } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -19,6 +19,11 @@ export function AuthPage({ initialMode = 'login', onSuccess }: AuthPageProps) {
   const [devTokenNotice, setDevTokenNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMode(initialMode);
+    setError(null);
+  }, [initialMode]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -243,7 +248,7 @@ export function AuthPage({ initialMode = 'login', onSuccess }: AuthPageProps) {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full py-3 px-4 rounded-[10px] bg-[#1A2D42] text-white text-sm font-semibold hover:bg-[#2E4156] transition-colors disabled:opacity-60"
+            className="w-full py-3 px-4 rounded-[10px] bg-[#1A2D42] text-white text-sm font-semibold hover:bg-[#2E4156] transition-colors disabled:opacity-60 cursor-pointer"
           >
             {submitting
               ? 'Working...'
@@ -256,6 +261,44 @@ export function AuthPage({ initialMode = 'login', onSuccess }: AuthPageProps) {
                     : 'Update Password'}
           </button>
         </form>
+
+        {(mode === 'login' || mode === 'register') && (
+          <div className="mt-6 pt-5 border-t border-[#C5CDD1] space-y-2.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#2E4156]">
+              <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Demo Environment Quick Sign In</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void quickDemoLogin('maya.chen@findigo.demo', 'FindigoDemo!2026')}
+                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-[10px] bg-white/85 border border-[#C5CDD1] text-xs font-semibold text-[#1A2D42] hover:bg-white transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <UserCheck className="w-3.5 h-3.5 text-[#438C78]" aria-hidden="true" />
+                <span>Maya (Owner)</span>
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void quickDemoLogin('liam.patel@findigo.demo', 'FindigoDemo!2026')}
+                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-[10px] bg-white/85 border border-[#C5CDD1] text-xs font-semibold text-[#1A2D42] hover:bg-white transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <UserCheck className="w-3.5 h-3.5 text-[#638AAE]" aria-hidden="true" />
+                <span>Liam (Finder)</span>
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void quickDemoLogin('admin@findigo.demo', 'FindigoAdmin!2026')}
+                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-[10px] bg-[#2E4156] border border-[#3B4D60] text-xs font-semibold text-white hover:bg-[#1A2D42] transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#D5A65B]" aria-hidden="true" />
+                <span>Admin</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

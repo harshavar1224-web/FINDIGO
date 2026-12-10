@@ -82,9 +82,12 @@ export function MyItemsView({ items, onRefresh, onNavigate }: MyItemsViewProps) 
         longitude: editTarget.longitude,
         formattedAddress: editTarget.formattedAddress || editTarget.generalLocation,
         placeName: editTarget.placeName || '',
+        street: editTarget.street || '',
         area: editTarget.area || '',
         city: editTarget.city || '',
+        district: editTarget.district || '',
         state: editTarget.state || '',
+        postalCode: editTarget.postalCode || '',
         country: editTarget.country || '',
         timestamp: editTarget.locationSelectedAt || undefined,
       });
@@ -147,7 +150,7 @@ export function MyItemsView({ items, onRefresh, onNavigate }: MyItemsViewProps) 
     const q = localSearch.trim().toLowerCase();
     if (q) {
       list = list.filter((i) =>
-        `${i.itemName} ${i.category} ${i.customCategory ?? ''} ${i.description} ${i.generalLocation} ${i.referenceCode}`
+        `${i.itemName} ${i.category} ${i.customCategory ?? ''} ${i.description} ${i.generalLocation} ${i.formattedAddress ?? ''} ${i.placeName ?? ''} ${i.area ?? ''} ${i.city ?? ''} ${i.state ?? ''} ${i.postalCode ?? ''} ${i.referenceCode}`
           .toLowerCase()
           .includes(q)
       );
@@ -249,13 +252,22 @@ export function MyItemsView({ items, onRefresh, onNavigate }: MyItemsViewProps) 
           longitude: editLocationDetails?.longitude ?? editTarget.longitude ?? null,
           formattedAddress: editLocationDetails?.formattedAddress ?? editTarget.formattedAddress ?? null,
           placeName: editLocationDetails?.placeName ?? editTarget.placeName ?? null,
+          street: editLocationDetails?.street ?? editTarget.street ?? null,
           area: editLocationDetails?.area ?? editTarget.area ?? null,
           city: editLocationDetails?.city ?? editTarget.city ?? null,
+          district: editLocationDetails?.district ?? editTarget.district ?? null,
           state: editLocationDetails?.state ?? editTarget.state ?? null,
+          postalCode: editLocationDetails?.postalCode ?? editTarget.postalCode ?? null,
           country: editLocationDetails?.country ?? editTarget.country ?? null,
           locationSelectedAt: editLocationDetails?.timestamp ?? editTarget.locationSelectedAt ?? null,
           reportedAt: editLostDate,
-          status: isItemFoundStatus(editTarget.status) ? undefined : editStatus,
+          status: isItemFoundStatus(editTarget.status)
+            ? undefined
+            : editStatus === 'ARCHIVED'
+              ? 'ARCHIVED'
+              : isItemArchivedStatus(editTarget.status)
+                ? 'LOST'
+                : undefined,
         }),
       });
       pushToast('success', `Updated "${editName}".`);
@@ -941,11 +953,13 @@ export function MyItemsView({ items, onRefresh, onNavigate }: MyItemsViewProps) 
           initialAddress={editLocation}
           onConfirm={(loc) => {
             setEditLocationDetails(loc);
-            const friendly =
-              loc.placeName && loc.placeName !== 'Selected Point'
-                ? `${loc.placeName}${loc.area ? `, ${loc.area}` : loc.city ? `, ${loc.city}` : ''}`
-                : loc.formattedAddress || 'Address unavailable. Please select another location or search manually.';
-            setEditLocation(friendly);
+            const parts = [
+              loc.placeName && loc.placeName !== 'Selected Point' ? loc.placeName : '',
+              loc.area,
+              loc.city,
+              loc.state,
+            ].filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx);
+            setEditLocation(parts.length > 0 ? parts.join(', ') : loc.formattedAddress);
             setShowEditMapModal(false);
           }}
           onClose={() => setShowEditMapModal(false)}
@@ -996,7 +1010,13 @@ export function MyItemsView({ items, onRefresh, onNavigate }: MyItemsViewProps) 
                 </div>
                 <div>
                   <span className="text-[#64717D] block">General Lost Location</span>
-                  <span className="text-[#263442] font-semibold">{inspectTarget.generalLocation}</span>
+                  <span className="text-[#263442] font-semibold block">{inspectTarget.generalLocation}</span>
+                  {inspectTarget.formattedAddress &&
+                    inspectTarget.formattedAddress !== inspectTarget.generalLocation && (
+                      <span className="text-[11px] text-[#64717D] block mt-0.5">
+                        {inspectTarget.formattedAddress}
+                      </span>
+                    )}
                 </div>
                 <div>
                   <span className="text-[#64717D] block">Lost Date &amp; Time</span>

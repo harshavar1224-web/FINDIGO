@@ -79,9 +79,12 @@ db.exec(`
     longitude REAL,
     formatted_address TEXT NOT NULL DEFAULT '',
     place_name TEXT NOT NULL DEFAULT '',
+    street TEXT NOT NULL DEFAULT '',
     area TEXT NOT NULL DEFAULT '',
     city TEXT NOT NULL DEFAULT '',
+    district TEXT NOT NULL DEFAULT '',
     state TEXT NOT NULL DEFAULT '',
+    postal_code TEXT NOT NULL DEFAULT '',
     country TEXT NOT NULL DEFAULT '',
     location_selected_at TEXT,
     custody_status TEXT NOT NULL,
@@ -252,9 +255,12 @@ const additiveCols: Array<[string, string]> = [
   ['search_index_text', "TEXT NOT NULL DEFAULT ''"],
   ['formatted_address', "TEXT NOT NULL DEFAULT ''"],
   ['place_name', "TEXT NOT NULL DEFAULT ''"],
+  ['street', "TEXT NOT NULL DEFAULT ''"],
   ['area', "TEXT NOT NULL DEFAULT ''"],
   ['city', "TEXT NOT NULL DEFAULT ''"],
+  ['district', "TEXT NOT NULL DEFAULT ''"],
   ['state', "TEXT NOT NULL DEFAULT ''"],
+  ['postal_code', "TEXT NOT NULL DEFAULT ''"],
   ['country', "TEXT NOT NULL DEFAULT ''"],
   ['location_selected_at', 'TEXT'],
 ];
@@ -292,6 +298,12 @@ export function buildSearchIndexText(input: {
   description: string;
   distinctiveFeatures?: string;
   generalLocation: string;
+  formattedAddress?: string;
+  area?: string;
+  city?: string;
+  district?: string;
+  state?: string;
+  postalCode?: string;
   referenceCode: string;
 }): string {
   return [
@@ -306,6 +318,12 @@ export function buildSearchIndexText(input: {
     input.description,
     input.distinctiveFeatures ?? '',
     input.generalLocation,
+    input.formattedAddress ?? '',
+    input.area ?? '',
+    input.city ?? '',
+    input.district ?? '',
+    input.state ?? '',
+    input.postalCode ?? '',
     input.referenceCode,
   ]
     .filter(Boolean)
@@ -363,9 +381,12 @@ export function mapItemRow(row: Record<string, unknown>, includeEmbedding = fals
     longitude: row.longitude !== null && row.longitude !== undefined ? Number(row.longitude) : null,
     formattedAddress: String(row.formatted_address ?? ''),
     placeName: String(row.place_name ?? ''),
+    street: String(row.street ?? ''),
     area: String(row.area ?? ''),
     city: String(row.city ?? ''),
+    district: String(row.district ?? ''),
     state: String(row.state ?? ''),
+    postalCode: String(row.postal_code ?? ''),
     country: String(row.country ?? ''),
     locationSelectedAt: row.location_selected_at ? String(row.location_selected_at) : null,
     custodyStatus: row.custody_status as ItemReport['custodyStatus'],

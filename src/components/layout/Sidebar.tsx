@@ -15,7 +15,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import type { NotificationItem } from '../../types/reclaim.ts';
 import { FindigoLogo } from '../ui/BrandLogo.tsx';
@@ -61,6 +61,32 @@ export function DashboardShell({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const notifRef = useRef<HTMLDivElement | null>(null);
+  const profileRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!notifOpen && !profileOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
+        setProfileOpen(false);
+      }
+    };
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setNotifOpen(false);
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onEscape);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onEscape);
+    };
+  }, [notifOpen, profileOpen]);
 
   const navItems: Array<{
     id: DashboardTab;
@@ -74,6 +100,7 @@ export function DashboardShell({
     { id: 'matches', label: 'AI Matches', icon: Sparkles },
     { id: 'verification', label: 'Verification Center', icon: ShieldCheck },
     { id: 'recovery', label: 'Recovery Tracker', icon: Compass },
+    { id: 'agent', label: 'Recovery Assistant', icon: Wand2 },
     { id: 'messages', label: 'Messages', icon: MessageSquare },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
@@ -423,7 +450,7 @@ export function DashboardShell({
             </button>
 
             {/* Notifications Dropdown */}
-            <div className="relative">
+            <div ref={notifRef} className="relative">
               <button
                 type="button"
                 onClick={() => {
@@ -513,7 +540,7 @@ export function DashboardShell({
             </div>
 
             {/* Profile Menu */}
-            <div className="relative">
+            <div ref={profileRef} className="relative">
               <button
                 type="button"
                 onClick={() => {

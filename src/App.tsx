@@ -76,7 +76,9 @@ function AppRouter() {
       'matches',
       'verification',
       'recovery',
+      'agent',
       'messages',
+      'notifications',
       'settings',
       'admin',
     ]);
@@ -112,7 +114,11 @@ function AppRouter() {
     );
   }
 
-  const authMode = search.get('mode') === 'register' ? 'register' : 'login';
+  const modeParam = search.get('mode');
+  const authMode =
+    modeParam === 'register' || modeParam === 'forgot' || modeParam === 'reset'
+      ? modeParam
+      : 'login';
 
   return (
     <div className="min-h-screen bg-[#D4D8DD] text-[#263442] flex flex-col">

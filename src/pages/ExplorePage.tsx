@@ -391,7 +391,13 @@ export function ExplorePage({ onNavigate }: ExplorePageProps) {
                 </div>
                 <div>
                   <span className="text-[#64717D] block">General Lost Location</span>
-                  <span className="text-[#263442] font-semibold">{selectedItem.generalLocation}</span>
+                  <span className="text-[#263442] font-semibold block">{selectedItem.generalLocation}</span>
+                  {selectedItem.formattedAddress &&
+                    selectedItem.formattedAddress !== selectedItem.generalLocation && (
+                      <span className="text-[11px] text-[#64717D] block mt-0.5">
+                        {selectedItem.formattedAddress}
+                      </span>
+                    )}
                 </div>
                 <div>
                   <span className="text-[#64717D] block">Lost Date &amp; Time</span>

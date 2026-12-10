@@ -164,9 +164,12 @@ export interface ItemReport {
   longitude: number | null;
   formattedAddress?: string;
   placeName?: string;
+  street?: string;
   area?: string;
   city?: string;
+  district?: string;
   state?: string;
+  postalCode?: string;
   country?: string;
   locationSelectedAt?: string | null;
   custodyStatus: CustodyStatus;
@@ -187,10 +190,14 @@ export interface GeoLocationDetails {
   longitude: number;
   formattedAddress: string;
   placeName: string;
+  street?: string;
   area: string;
   city: string;
+  district?: string;
   state: string;
+  postalCode?: string;
   country?: string;
+  countryCode?: string;
   timestamp?: string;
 }
 
@@ -376,4 +383,117 @@ export interface RecoveryActivityItem {
   action: string;
   note: string;
   createdAt: string;
+}
+
+export const INDIA_BOUNDS = {
+  north: 35.6745,
+  south: 6.7471,
+  west: 68.1623,
+  east: 97.3955,
+} as const;
+
+export const INDIA_DEFAULT_CENTER = {
+  lat: 20.5937,
+  lng: 78.9629,
+} as const;
+
+// Mainland India polygon [lat, lng] covering Kashmir/Ladakh, Gujarat, South tip, Northeast states, excluding neighboring countries
+const INDIA_MAINLAND_POLYGON: ReadonlyArray<readonly [number, number]> = [
+  [23.75, 68.15],
+  [22.75, 68.85],
+  [20.20, 72.65],
+  [18.85, 72.75],
+  [15.40, 73.75],
+  [12.85, 74.78],
+  [8.02, 77.55],
+  [9.25, 79.35],
+  [10.25, 79.92],
+  [13.10, 80.36],
+  [16.50, 82.35],
+  [17.75, 83.40],
+  [20.80, 87.05],
+  [21.55, 88.35],
+  [22.60, 88.95],
+  [24.20, 88.82],
+  [25.25, 88.92],
+  [26.32, 89.82],
+  [25.15, 89.85],
+  [25.05, 92.35],
+  [24.45, 92.20],
+  [23.85, 91.10],
+  [22.90, 91.25],
+  [23.25, 92.15],
+  [21.90, 92.75],
+  [23.80, 93.42],
+  [24.30, 94.32],
+  [26.10, 95.25],
+  [27.55, 97.45],
+  [29.35, 96.10],
+  [28.10, 92.05],
+  [27.95, 91.55],
+  [26.82, 92.05],
+  [26.82, 88.92],
+  [27.20, 88.92],
+  [28.15, 88.62],
+  [27.22, 87.98],
+  [26.55, 88.12],
+  [26.35, 87.45],
+  [26.78, 84.90],
+  [27.55, 83.40],
+  [28.60, 80.08],
+  [31.20, 79.10],
+  [32.65, 79.22],
+  [34.65, 79.92],
+  [35.65, 77.95],
+  [35.90, 76.50],
+  [35.05, 74.50],
+  [34.45, 73.72],
+  [33.20, 74.08],
+  [32.50, 74.68],
+  [31.70, 74.55],
+  [30.80, 74.45],
+  [29.90, 73.82],
+  [27.80, 70.05],
+  [26.80, 69.48],
+  [24.60, 70.95],
+  [23.95, 68.45],
+];
+
+function pointInPolygon(lat: number, lng: number, polygon: ReadonlyArray<readonly [number, number]>): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = polygon[i][0];
+    const yi = polygon[i][1];
+    const xj = polygon[j][0];
+    const yj = polygon[j][1];
+    const intersect =
+      yi > lng !== yj > lng &&
+      lat < ((xj - xi) * (lng - yi)) / (yj - yi) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+export function isWithinIndia(lat: number, lng: number): boolean {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  if (lat < INDIA_BOUNDS.south || lat > INDIA_BOUNDS.north || lng < INDIA_BOUNDS.west || lng > INDIA_BOUNDS.east) {
+    return false;
+  }
+  // Andaman & Nicobar Islands
+  if (lat >= 6.74 && lat <= 13.75 && lng >= 92.15 && lng <= 94.15) {
+    return true;
+  }
+  // Lakshadweep Islands
+  if (lat >= 8.20 && lat <= 12.45 && lng >= 71.65 && lng <= 73.80) {
+    return true;
+  }
+  return pointInPolygon(lat, lng, INDIA_MAINLAND_POLYGON);
+}
+
+export function isIndiaCountry(country?: string | null, countryCode?: string | null): boolean {
+  const code = (countryCode || '').trim().toLowerCase();
+  if (code) return code === 'in';
+  const name = (country || '').trim().toLowerCase();
+  if (!name) return true; // If omitted on manual text entry, rely on coordinates when present
+  return name === 'india' || name === 'republic of india' || name === 'bharat' || name === 'in';
 }

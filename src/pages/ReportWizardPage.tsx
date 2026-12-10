@@ -90,10 +90,16 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
   const handleMapLocationConfirm = useCallback(
     (loc: GeoLocationDetails) => {
       setLocationDetails(loc);
+      const readableParts = [
+        loc.placeName && loc.placeName !== 'Selected Point' ? loc.placeName : '',
+        loc.area,
+        loc.city,
+        loc.state,
+      ].filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx);
       const friendly =
-        loc.placeName && loc.placeName !== 'Selected Point'
-          ? `${loc.placeName}${loc.area ? `, ${loc.area}` : loc.city ? `, ${loc.city}` : ''}`
-          : loc.formattedAddress || 'Address unavailable. Please select another location or search manually.';
+        readableParts.length > 0
+          ? readableParts.join(', ')
+          : loc.formattedAddress;
       setGeneralLocation(friendly);
       setFieldErrors((f) => ({ ...f, generalLocation: false }));
       setShowMapModal(false);
@@ -436,9 +442,12 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
         longitude: locationDetails?.longitude ?? null,
         formattedAddress: locationDetails?.formattedAddress ?? null,
         placeName: locationDetails?.placeName ?? null,
+        street: locationDetails?.street ?? null,
         area: locationDetails?.area ?? null,
         city: locationDetails?.city ?? null,
+        district: locationDetails?.district ?? null,
         state: locationDetails?.state ?? null,
+        postalCode: locationDetails?.postalCode ?? null,
         country: locationDetails?.country ?? null,
         locationSelectedAt: locationDetails?.timestamp ?? (locationDetails ? new Date().toISOString() : null),
         contactMethod,
@@ -1242,7 +1251,15 @@ export function ReportWizardPage({ onNavigate }: ReportWizardPageProps) {
               )}
               <div className="flex justify-between gap-4">
                 <span className="text-[#64717D]">General Location</span>
-                <span className="text-[#263442] font-medium text-right">{generalLocation}</span>
+                <div className="text-right max-w-md">
+                  <span className="text-[#263442] font-medium block">{generalLocation}</span>
+                  {locationDetails?.formattedAddress &&
+                    locationDetails.formattedAddress !== generalLocation && (
+                      <span className="text-[11px] text-[#64717D] block mt-0.5">
+                        {locationDetails.formattedAddress}
+                      </span>
+                    )}
+                </div>
               </div>
               <div className="flex justify-between gap-4">
                 <span className="text-[#64717D]">Date &amp; Approximate Time</span>

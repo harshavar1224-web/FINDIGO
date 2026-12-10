@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Compass,
   KeyRound,
@@ -59,8 +59,19 @@ export function SettingsView({
   const [contactPreference, setContactPreference] = useState<UserProfile['contactPreference']>(
     user?.contactPreference ?? 'in_app_only'
   );
-  const [mapDefaultLayer, setMapDefaultLayer] = useState<'roadmap' | 'satellite' | '3d-satellite'>('roadmap');
+  const [mapDefaultLayer, setMapDefaultLayer] = useState<'roadmap' | 'satellite' | '3d-satellite'>(() => {
+    if (typeof window === 'undefined') return 'roadmap';
+    const saved = window.localStorage.getItem('findigo_map_layer');
+    return saved === 'satellite' || saved === '3d-satellite' ? saved : 'roadmap';
+  });
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setFullName(user.fullName);
+      setContactPreference(user.contactPreference);
+    }
+  }, [user]);
 
   const initials =
     user?.fullName
@@ -221,11 +232,19 @@ export function SettingsView({
               </p>
             </div>
 
-            <div className="pt-4 border-t border-[#C5CDD1] space-y-2">
+            <div className="pt-4 border-t border-[#C5CDD1] space-y-2.5">
               <p className="text-xs font-semibold text-[#1A2D42]">Password Management</p>
               <p className="text-xs text-[#64717D]">
-                To update your password, request a secure reset token via the Sign In &gt; Reset Password workflow.
+                Request a secure reset token to update your FINDIGO password at any time.
               </p>
+              <button
+                type="button"
+                onClick={() => onNavigate?.('/auth?mode=forgot')}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-[10px] bg-[#1A2D42] text-white text-xs font-semibold hover:bg-[#2E4156] transition-colors cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Reset / Update Password</span>
+              </button>
             </div>
           </div>
         </div>
@@ -309,7 +328,10 @@ export function SettingsView({
                     type="button"
                     onClick={() => {
                       setMapDefaultLayer(l);
-                      pushToast('info', `Default map layer set to ${l}`);
+                      if (typeof window !== 'undefined') {
+                        window.localStorage.setItem('findigo_map_layer', l);
+                      }
+                      pushToast('info', `Default map layer set to ${l === 'roadmap' ? 'Standard' : l === 'satellite' ? 'Satellite' : '3D Satellite'}`);
                     }}
                     className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all ${
                       mapDefaultLayer === l
