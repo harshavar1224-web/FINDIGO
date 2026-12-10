@@ -1,0 +1,168 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-numeric: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+
+  --color-midnight-navy: #1A2D42;
+  --color-slate-blue: #2E4156;
+  --color-muted-mist: #AAB7B7;
+  --color-silver-grey: #C0C8CA;
+  --color-cloud-grey: #D4D8DD;
+
+  --color-ink-primary: #263442;
+  --color-ink-secondary: #64717D;
+  --color-ink-muted: #87929B;
+  --color-border-light: #C5CDD1;
+  --color-border-dark: #3B4D60;
+
+  --color-status-success: #438C78;
+  --color-status-warning: #D5A65B;
+  --color-status-error: #C86D72;
+  --color-status-info: #638AAE;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #D4D8DD;
+    color: #263442;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono, .font-num {
+    font-family: var(--font-numeric);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle slate & mist scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #D4D8DD;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #AAB7B7;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #64717D;
+}
+
+/* Glassmorphism UI System (Midnight Slate & Mist Grey foundation — not Liquid Glass) */
+.glass-stage-bg {
+  background:
+    radial-gradient(circle at 12% 14%, rgba(99, 138, 174, 0.16), transparent 44%),
+    radial-gradient(circle at 88% 82%, rgba(46, 65, 86, 0.14), transparent 48%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.68), rgba(212, 216, 221, 0.72));
+}
+
+.glass-input {
+  background: rgba(255, 255, 255, 0.48);
+  border: 1px solid rgba(197, 205, 209, 0.85);
+  box-shadow:
+    0 8px 32px rgba(26, 45, 66, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  border-radius: 14px;
+  color: #263442;
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.glass-input::placeholder {
+  color: #64717D;
+}
+
+.glass-input:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(46, 65, 86, 0.45);
+}
+
+.glass-input:focus,
+.glass-input:focus-visible {
+  outline: none;
+  background: rgba(255, 255, 255, 0.76);
+  border-color: #2E4156;
+  box-shadow:
+    0 8px 32px rgba(26, 45, 66, 0.14),
+    0 0 0 3px rgba(46, 65, 86, 0.18);
+}
+
+.glass-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.glass-input-error {
+  border-color: #C86D72 !important;
+  box-shadow:
+    0 8px 32px rgba(200, 109, 114, 0.14),
+    0 0 0 2px rgba(200, 109, 114, 0.22) !important;
+}
+
+.glass-input-dark {
+  background: rgba(26, 45, 66, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 8px 32px rgba(26, 45, 66, 0.22);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  border-radius: 14px;
+  color: #FFFFFF;
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.glass-input-dark::placeholder {
+  color: #C0C8CA;
+}
+
+.glass-input-dark:focus,
+.glass-input-dark:focus-visible {
+  outline: none;
+  background: rgba(26, 45, 66, 0.88);
+  border-color: rgba(255, 255, 255, 0.56);
+  box-shadow: 0 8px 32px rgba(26, 45, 66, 0.30), 0 0 0 3px rgba(255, 255, 255, 0.16);
+}
+
+.glass-dropdown-panel {
+  background: rgba(255, 255, 255, 0.90);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  outline: 1px solid rgba(197, 205, 209, 0.78);
+  box-shadow: 0 18px 42px rgba(26, 45, 66, 0.18);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  border-radius: 14px;
+}
+
+.glass-surface-card {
+  background: rgba(255, 255, 255, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  outline: 1px solid rgba(197, 205, 209, 0.72);
+  box-shadow: 0 8px 32px rgba(26, 45, 66, 0.10);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

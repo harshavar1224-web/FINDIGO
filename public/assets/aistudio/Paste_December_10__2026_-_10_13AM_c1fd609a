@@ -1,0 +1,1203 @@
+# MASTER BUILD PROMPT — RECLAIM
+## AI-Powered Lost & Found Detective | Prompt Wars Hackathon
+
+Act as a principal full-stack software architect, senior AI engineer, product designer, database architect, cybersecurity engineer and QA engineer.
+
+Your responsibility is to design, develop, test and deliver a complete, production-quality, fully functional web application called **RECLAIM — Every Lost Item Has a Way Back.**
+
+Do not behave like a chatbot that merely provides suggestions or generates a frontend prototype. Behave like an autonomous senior development team responsible for shipping the complete product.
+
+**IMPORTANT EXECUTION RULES**
+
+1. Do not ask me questions at any stage.
+2. Do not wait for approval between implementation steps.
+3. Make sensible professional decisions independently.
+4. Do not create a static UI-only prototype.
+5. Do not leave buttons, forms, filters, navigation links or actions non-functional.
+6. Do not use fake AI results while claiming they are real AI results.
+7. Do not use Google Antigravity-specific functionality or require a paid-only development platform.
+8. Build using technologies that can run with standard developer accounts and accessible development environments.
+9. If an API key is unavailable, implement a working fallback mode and clearly indicate when AI functionality is simulated or unavailable.
+10. Prioritize a working end-to-end application over unnecessary complexity.
+11. Do not stop after generating the homepage. Complete every module, database operation, API, workflow and responsive layout.
+12. Run the application, inspect errors, fix them and verify the main user journeys before declaring completion.
+
+---
+
+# 1. PRODUCT VISION
+
+Build RECLAIM, an AI-driven lost-and-found investigation and recovery platform.
+
+The application connects people who have lost belongings with people who have found them.
+
+Unlike conventional classified listing websites, RECLAIM actively investigates potential connections between lost and found reports.
+
+The system should:
+
+- Accept lost and found item reports.
+- Analyze uploaded photographs.
+- Extract structured item characteristics.
+- Understand natural-language descriptions.
+- Compare lost and found reports.
+- Calculate match confidence.
+- Identify potential matches automatically.
+- Generate personalized ownership verification questions.
+- Protect private information.
+- Notify relevant users.
+- Coordinate item recovery.
+- Maintain a complete recovery history.
+
+The application should feel like an intelligent investigation platform rather than a traditional marketplace.
+
+# 2. TECHNOLOGY STACK
+
+Use the following architecture unless the development environment has a genuine technical limitation.
+
+### Frontend
+- Next.js with App Router.
+- React.
+- TypeScript.
+- Tailwind CSS.
+- shadcn/ui.
+- Lucide icons.
+- Framer Motion for subtle animations.
+- React Hook Form.
+- Zod validation.
+
+### Backend
+- Next.js server-side API routes.
+- TypeScript.
+- Server-side business logic.
+- Secure authentication and authorization.
+- Proper error handling.
+
+### Database and storage
+Use Supabase for:
+- PostgreSQL database.
+- Authentication.
+- Image and file storage.
+- Row Level Security.
+- Realtime notifications where appropriate.
+
+### AI integration
+Use Google's Gemini API through secure server-side functions for:
+- Image understanding.
+- Item attribute extraction.
+- Natural-language analysis.
+- Ownership question generation.
+- Recovery workflow assistance.
+
+Use an appropriate available embedding model and vector similarity search when supported.
+
+Never expose API keys in client-side code.
+
+### Deployment
+Prepare the project for deployment through Vercel and Supabase.
+
+Include:
+- .env.example
+- Database migrations.
+- Seed data.
+- README.
+- Setup instructions.
+- Deployment instructions.
+
+# 3. DESIGN SYSTEM — PREMIUM VISUAL IDENTITY
+
+The visual design is extremely important.
+
+Create an elegant, modern, premium SaaS interface that looks like a funded technology startup.
+
+Do not use generic AI-generated dashboard layouts.
+
+### Theme
+
+Use a sophisticated dark navy and warm ivory design with electric lime accents.
+
+Primary colors:
+
+- Main background: #0B1020
+- Secondary background: #11182B
+- Sidebar background: #0E1527
+- Card background: #151F34
+- Elevated card: #1B2740
+- Primary accent: #B8F36B
+- Secondary accent: #78D9C5
+- Main text: #F5F7FA
+- Secondary text: #A4AEC1
+- Muted text: #737F96
+- Border: #293650
+- Success: #43C98B
+- Warning: #F5B84B
+- Error: #F16B76
+- Information: #65A9F7
+
+Use lime primarily for important actions, active indicators and match confidence.
+
+Do not overuse gradients.
+
+### Typography
+
+Use:
+- Headings: Space Grotesk.
+- Body: Inter.
+- Numbers and analytical values: IBM Plex Mono.
+
+Typography must have:
+- Clear hierarchy.
+- Excellent readability.
+- Consistent weights.
+- Proper letter spacing.
+- Professional line heights.
+
+### UI principles
+
+- Generous whitespace.
+- Consistent 8px spacing system.
+- Rounded cards between 12px and 18px.
+- Thin subtle borders.
+- Soft shadows.
+- Elegant hover states.
+- Smooth page transitions.
+- Skeleton loaders.
+- Empty states.
+- Error states.
+- Success feedback.
+- Responsive navigation.
+- Accessible contrast.
+
+Avoid excessive glassmorphism, excessive gradients, giant rounded buttons and unnecessary decorative elements.
+
+The result must look professionally designed, not like a generic template.
+
+# 4. APPLICATION STRUCTURE
+
+Build the following pages and modules.
+
+## A. Landing page
+
+Create an impressive public-facing homepage.
+
+Navigation:
+- RECLAIM logo.
+- How It Works.
+- Report Lost.
+- Report Found.
+- Explore.
+- Sign In.
+- Get Started.
+
+Hero section:
+
+Headline:
+"Lost something? Let's bring it home."
+
+Supporting text:
+"An intelligent recovery network that connects lost belongings with the people who find them."
+
+Primary CTA:
+"Report a Lost Item"
+
+Secondary CTA:
+"I Found Something"
+
+Show an interactive visual demonstration of two item reports being connected by an AI matching system.
+
+Add the following sections:
+
+1. How RECLAIM Works.
+2. AI Match Intelligence.
+3. Secure Ownership Verification.
+4. Recovery Journey.
+5. Platform Statistics.
+6. Frequently Asked Questions.
+7. Final CTA.
+8. Professional footer.
+
+Use real application data for statistics when available. Never invent live platform statistics.
+
+## B. Authentication
+
+Implement complete authentication.
+
+Features:
+- Email and password registration.
+- Login.
+- Logout.
+- Forgot password.
+- Password reset.
+- Protected dashboard routes.
+- User profile.
+- Session persistence.
+
+Use Supabase authentication.
+
+Never expose another user's private information.
+
+Support two account roles:
+- Standard user.
+- Administrator.
+
+Use secure role authorization on the backend, not merely frontend conditionals.
+
+## C. User dashboard
+
+Create a professional dashboard with:
+
+Top navigation:
+- Search.
+- Notifications.
+- Profile menu.
+
+Sidebar:
+- Overview.
+- My Lost Items.
+- My Found Items.
+- AI Matches.
+- Verification Center.
+- Recovery Tracker.
+- Messages.
+- Settings.
+
+Dashboard overview cards:
+- Total reports.
+- Active investigations.
+- Potential matches.
+- Successfully recovered items.
+
+Main sections:
+
+1. Recent Activity.
+2. AI Match Recommendations.
+3. Active Recovery Cases.
+4. Recent Notifications.
+5. Quick Actions.
+
+Provide a useful dashboard even when the account is new, with meaningful empty states.
+
+## D. Report a lost item
+
+Create a multi-step reporting experience.
+
+Step 1: Upload photograph.
+
+Allow:
+- JPG.
+- JPEG.
+- PNG.
+- WEBP.
+
+Support drag-and-drop and image previews.
+
+Allow multiple photographs where appropriate.
+
+Step 2: Item information.
+
+Fields:
+- Item name.
+- Category.
+- Brand.
+- Primary color.
+- Secondary color.
+- Detailed description.
+- Distinctive marks.
+- Approximate lost date.
+- Approximate lost time.
+- Last known location.
+- Location type.
+- Optional reward.
+
+Categories:
+- Electronics.
+- Bags and wallets.
+- Documents.
+- Clothing.
+- Accessories.
+- Jewelry.
+- Keys.
+- Books.
+- Personal belongings.
+- Other.
+
+Step 3: Contact and privacy.
+
+Use the authenticated profile for contact information.
+
+Allow the user to choose how they can be contacted.
+
+Do not publish phone numbers, email addresses or precise private locations publicly.
+
+Step 4: Review and submit.
+
+Show a complete report summary.
+
+After submission:
+- Store the report.
+- Upload photographs.
+- Trigger AI analysis.
+- Search for potential found-item matches.
+- Generate match records.
+- Notify the user if relevant matches are identified.
+
+Show a proper success screen with a report reference ID.
+
+## E. Report a found item
+
+Build a similar multi-step flow.
+
+Collect:
+- Photograph.
+- Item category.
+- Item name.
+- Brand if visible.
+- Color.
+- Physical characteristics.
+- Distinctive visible marks.
+- Date found.
+- Approximate time found.
+- General location found.
+- Current safe custody status.
+
+Allow the finder to select:
+- Item is with me.
+- Item is deposited at a security desk.
+- Item is deposited at an authorized office.
+- Other safe custody arrangement.
+
+Important privacy rule:
+
+Never expose the exact location or confidential characteristics of the found item to the public.
+
+Some identifying information must remain hidden for ownership verification.
+
+After submission, trigger matching against existing lost reports.
+
+## F. AI MATCH INTELLIGENCE — CORE ENGINE
+
+This is the most important technical module.
+
+Build a genuine matching engine.
+
+Do not rely only on exact text matching.
+
+### AI image analysis
+
+When an image is uploaded, analyze it using the available vision model.
+
+Extract structured attributes:
+
+- Object category.
+- Object type.
+- Brand, if confidently identifiable.
+- Main color.
+- Secondary color.
+- Shape.
+- Material.
+- Visible text.
+- Distinctive characteristics.
+- Accessories.
+- Visible damage.
+- Unique identifiers, where appropriate.
+
+Return structured JSON.
+
+Store the analysis in the database.
+
+If the model cannot confidently identify an attribute, store it as unknown rather than guessing.
+
+### Matching algorithm
+
+Create a hybrid matching system using these signals:
+
+1. Semantic description similarity.
+2. Visual attribute similarity.
+3. Category compatibility.
+4. Brand compatibility.
+5. Color similarity.
+6. Distinctive characteristic similarity.
+7. Date and time proximity.
+8. Geographic proximity.
+
+Use configurable weights with an initial scoring model:
+
+- Semantic similarity: 25%.
+- Visual characteristics: 25%.
+- Category and brand compatibility: 15%.
+- Distinctive features: 15%.
+- Location proximity: 10%.
+- Time proximity: 10%.
+
+Normalize the available signals and handle missing information appropriately.
+
+Calculate an overall match confidence between 0 and 100.
+
+Do not assign a high score simply because two reports belong to the same category.
+
+### Match classification
+
+- 85–100: Strong potential match.
+- 70–84: Likely match.
+- 50–69: Possible match.
+- Below 50: Do not show as a recommended match.
+
+These scores represent algorithmic confidence, not proof of ownership.
+
+### Match explanation
+
+For every recommended match, provide an explanation.
+
+Example:
+
+"Possible match identified because both reports describe a black wireless headset, mention a silver charging case, and were reported in the same general area within a similar time window."
+
+Display:
+- Match confidence.
+- Matching characteristics.
+- Conflicting characteristics.
+- Missing information.
+- Suggested next action.
+
+Never expose confidential item characteristics in public match explanations.
+
+### Duplicate detection
+
+Identify possible duplicate reports.
+
+If the same person submits multiple reports describing the same item, flag the potential duplicate.
+
+Allow the user to review before merging or closing reports.
+
+### Matching automation
+
+Whenever a new lost or found report is submitted:
+
+1. Retrieve compatible reports.
+2. Compare structured attributes.
+3. Run semantic similarity.
+4. Calculate confidence.
+5. Save eligible match candidates.
+6. Update relevant users.
+7. Trigger notifications.
+
+Run this process server-side.
+
+Prevent duplicate match records.
+
+## G. DETECTIVE OWNERSHIP VERIFICATION
+
+Build an intelligent ownership verification system.
+
+This feature must be secure and should not rely on someone simply claiming an item.
+
+When a potential match is identified, initiate a verification case.
+
+### Step 1: Generate questions
+
+Use AI to generate three to five relevant questions using confidential information from the original report.
+
+Example for a found black wallet:
+
+- What distinctive object was kept in the wallet?
+- Is there a particular mark on its interior?
+- What was the approximate arrangement of the contents?
+
+Questions must be based on the actual report information.
+
+Do not reveal the answers to the other party.
+
+### Step 2: Answer submission
+
+The person claiming the item submits answers through a private verification interface.
+
+### Step 3: Evaluate answers
+
+Compare submitted answers with the stored confidential characteristics.
+
+Use structured answer evaluation and an AI-assisted assessment where appropriate.
+
+Evaluate:
+- Correct identifying details.
+- Partial correctness.
+- Contradictions.
+- Missing answers.
+
+### Step 4: Verification outcome
+
+Possible statuses:
+- Pending.
+- Additional information required.
+- Review required.
+- Provisionally verified.
+- Rejected.
+
+Do not allow AI alone to make irreversible ownership decisions.
+
+Require human confirmation from the relevant parties before releasing the item.
+
+Protect all question answers and confidential attributes using appropriate database permissions.
+
+Implement rate limits to prevent repeated guessing.
+
+## H. AGENTIC RECOVERY WORKFLOW
+
+Build an autonomous, state-driven recovery system.
+
+The recovery agent should not merely produce chat responses.
+
+It must perform actual permitted application actions through backend services.
+
+### Recovery stages
+
+1. Report submitted.
+2. AI investigation started.
+3. Potential match discovered.
+4. Users notified.
+5. Ownership questions generated.
+6. Claimant submits answers.
+7. Answers evaluated.
+8. Human confirmation requested.
+9. Recovery coordination started.
+10. Recovery completed.
+11. Case archived.
+
+Each stage must be stored in the database.
+
+### Agent capabilities
+
+The recovery agent should:
+
+- Analyze new reports.
+- Search for possible matches.
+- Explain match reasoning.
+- Generate verification questions.
+- Evaluate submitted answers.
+- Create recovery cases.
+- Notify involved users.
+- Suggest safe handover procedures.
+- Update case statuses when authorized.
+- Generate case summaries.
+
+Use a controlled tool-based architecture.
+
+Suggested tools:
+
+- analyze_item_report()
+- search_candidate_matches()
+- calculate_match_confidence()
+- generate_verification_questions()
+- evaluate_verification_answers()
+- create_recovery_case()
+- send_user_notification()
+- update_recovery_status()
+- generate_case_summary()
+
+The AI must only call authorized tools.
+
+Validate tool arguments on the server.
+
+Do not allow an AI model to directly modify database tables or bypass authorization.
+
+Require human confirmation before:
+- Approving final ownership.
+- Disclosing private contact information.
+- Confirming a handover.
+- Closing a recovery case.
+
+Maintain an audit log of agent actions.
+
+## I. NOTIFICATIONS
+
+Create an in-app notification center.
+
+Notification types:
+
+- New potential match.
+- Match confidence updated.
+- Verification requested.
+- Verification response received.
+- Recovery coordination started.
+- Recovery completed.
+- Case update.
+
+Requirements:
+- Unread notification indicator.
+- Mark as read.
+- Mark all as read.
+- Notification history.
+- Notification timestamps.
+- Relevant deep links.
+
+Use Supabase Realtime where appropriate.
+
+Email notifications can be implemented through an optional email provider using environment configuration.
+
+The app must continue functioning if email integration is unavailable.
+
+## J. RECOVERY TRACKER
+
+Create a visually impressive recovery timeline.
+
+Show every stage of an investigation.
+
+Example:
+
+Report Submitted → AI Match Found → Verification → Coordination → Recovered.
+
+Display:
+- Case reference.
+- Item photograph.
+- Case status.
+- Timeline.
+- Last update.
+- Pending action.
+- Participants.
+- Safe coordination instructions.
+
+Allow authorized participants to update permitted stages.
+
+Do not let users arbitrarily mark an item as recovered without the required confirmation.
+
+## K. MESSAGING
+
+Create a private communication interface for matched users.
+
+Features:
+- Conversation list.
+- Message history.
+- Text messaging.
+- Timestamps.
+- Unread indicators.
+- Case association.
+
+Only authorized participants can access a conversation.
+
+Never expose messages publicly.
+
+Do not reveal personal contact information automatically.
+
+## L. EXPLORE AND SEARCH
+
+Create a searchable discovery page.
+
+Filters:
+- Category.
+- General location.
+- Date range.
+- Item type.
+- Report type.
+- Match status.
+
+Search by natural-language description.
+
+Example:
+"Black laptop bag lost near the library yesterday."
+
+Return relevant reports with privacy-safe information.
+
+Provide pagination, loading states and empty states.
+
+## M. ADMIN DASHBOARD
+
+Create a separate administrator interface.
+
+Features:
+- Platform overview.
+- User management.
+- Report moderation.
+- Duplicate report review.
+- Suspicious claim review.
+- Recovery case monitoring.
+- AI match monitoring.
+- Audit logs.
+
+Only authorized administrators can access these functions.
+
+# 5. DATABASE ARCHITECTURE
+
+Design a normalized PostgreSQL schema.
+
+Create migrations for:
+
+### profiles
+- id
+- full_name
+- email
+- avatar_url
+- role
+- created_at
+
+### items
+- id
+- owner_id
+- report_type
+- item_name
+- category
+- brand
+- primary_color
+- secondary_color
+- description
+- distinctive_features
+- confidential_attributes
+- image_urls
+- ai_analysis
+- reported_at
+- approximate_time
+- general_location
+- latitude
+- longitude
+- custody_status
+- status
+- created_at
+- updated_at
+
+### matches
+- id
+- lost_item_id
+- found_item_id
+- confidence_score
+- matching_attributes
+- conflicting_attributes
+- explanation
+- status
+- created_at
+- updated_at
+
+### verification_cases
+- id
+- match_id
+- claimant_id
+- questions
+- encrypted_or_protected_answers
+- evaluation
+- verification_status
+- reviewed_by
+- created_at
+
+### recovery_cases
+- id
+- match_id
+- case_reference
+- status
+- timeline
+- created_at
+- completed_at
+
+### notifications
+- id
+- user_id
+- title
+- message
+- type
+- related_case_id
+- read_at
+- created_at
+
+### conversations
+- id
+- recovery_case_id
+- created_at
+
+### messages
+- id
+- conversation_id
+- sender_id
+- content
+- created_at
+
+### agent_logs
+- id
+- recovery_case_id
+- action
+- input_summary
+- output_summary
+- execution_status
+- created_at
+
+### audit_logs
+- id
+- actor_id
+- action
+- entity_type
+- entity_id
+- created_at
+
+Add appropriate foreign keys, indexes, uniqueness constraints and timestamps.
+
+Use Row Level Security policies to protect all sensitive data.
+
+Do not store sensitive verification answers in publicly readable JSON fields.
+
+Use secure server-side access for privileged operations.
+
+Use a geographic extension or suitable indexed geospatial approach if available. Otherwise implement a safe approximate-distance calculation on the server.
+
+# 6. API ARCHITECTURE
+
+Create properly structured API endpoints or equivalent server actions.
+
+Required functionality:
+
+- POST /api/reports/lost
+- POST /api/reports/found
+- GET /api/reports
+- GET /api/reports/:id
+- PATCH /api/reports/:id
+- DELETE /api/reports/:id
+- POST /api/ai/analyze
+- POST /api/matches/run
+- GET /api/matches
+- GET /api/matches/:id
+- POST /api/verification/start
+- POST /api/verification/answer
+- POST /api/verification/review
+- GET /api/recovery
+- PATCH /api/recovery/:id
+- GET /api/notifications
+- PATCH /api/notifications/:id
+- GET /api/conversations
+- POST /api/messages
+
+Apply:
+- Authentication.
+- Authorization.
+- Input validation.
+- Rate limiting.
+- Secure error responses.
+- Proper HTTP status codes.
+- Server-side ownership checks.
+
+Do not expose internal stack traces to users.
+
+# 7. SECURITY AND PRIVACY
+
+Security is a core product feature.
+
+Implement:
+
+- Supabase RLS.
+- Secure file upload validation.
+- File size limits.
+- MIME type verification.
+- Authentication checks.
+- Role-based authorization.
+- Rate limiting.
+- Protection against unauthorized object access.
+- Secure verification answer handling.
+- Server-only API keys.
+- Input sanitization.
+- Audit logging.
+
+Important:
+
+Never reveal a found item's confidential identifying information before verification.
+
+Never publish exact private addresses.
+
+Never reveal phone numbers or emails in public reports.
+
+Never allow an ordinary user to access another user's private verification records.
+
+# 8. DEMO MODE AND SAMPLE DATA
+
+The application must be demonstrable immediately.
+
+Create a development seed process with realistic sample reports.
+
+Include at least:
+
+1. Black wireless headphones.
+2. Blue backpack.
+3. Silver laptop.
+4. Brown leather wallet.
+5. Smartwatch.
+6. College identity card.
+7. Water bottle.
+8. Earbuds case.
+
+Create realistic lost and found reports with deliberately matching and non-matching examples.
+
+Include:
+- One strong match.
+- Two likely matches.
+- One possible match.
+- One rejected match.
+- One completed recovery.
+- One pending verification case.
+
+Use attractive sample images where available.
+
+Create a clearly marked demo environment.
+
+Do not present seed statistics as genuine live platform statistics.
+
+Provide demo login instructions if a demo account is configured.
+
+# 9. USER EXPERIENCE AND INTERACTION DETAILS
+
+Every screen must have:
+
+- Loading state.
+- Empty state.
+- Error state.
+- Success feedback.
+- Responsive behavior.
+- Proper form validation.
+
+Implement:
+- Functional search.
+- Working filters.
+- Working pagination.
+- Functional dialogs.
+- Confirmation modals.
+- Toast messages.
+- Image previews.
+- Form progress indicators.
+- Responsive sidebar.
+- Keyboard accessibility.
+
+Mobile experience is essential.
+
+Ensure the entire application works on:
+- Desktop.
+- Laptop.
+- Tablet.
+- Mobile.
+
+# 10. IMPORTANT DESIGN DETAILS
+
+Use the same design language throughout the application.
+
+Create custom reusable components:
+
+- Sidebar.
+- Top navigation.
+- Dashboard statistic cards.
+- Item cards.
+- Match confidence indicators.
+- AI investigation panels.
+- Verification question cards.
+- Recovery timeline.
+- Notification dropdown.
+- Search filters.
+- Image uploader.
+- Status badges.
+- Confirmation dialogs.
+- Empty state illustrations.
+
+### AI Match Card
+
+Every match card should show:
+
+- Item photograph.
+- Item name.
+- Match confidence.
+- Matching characteristics.
+- General location.
+- Approximate date.
+- Current status.
+- View investigation button.
+
+### AI Investigation Panel
+
+Create a visually distinctive investigation interface.
+
+Show:
+
+- AI analysis status.
+- Item characteristics.
+- Matching evidence.
+- Conflicting evidence.
+- Confidence calculation.
+- Recommended next action.
+
+Do not expose hidden ownership answers.
+
+# 11. PERFORMANCE
+
+Optimize for fast loading and smooth interactions.
+
+Requirements:
+
+- Lazy-load images.
+- Compress uploaded images where appropriate.
+- Use pagination.
+- Avoid unnecessary database queries.
+- Use server-side rendering where appropriate.
+- Optimize components.
+- Add database indexes.
+- Handle API failures gracefully.
+- Avoid unnecessary AI API calls.
+- Cache safe, non-sensitive results where appropriate.
+
+Do not block the entire application while an AI task is running.
+
+Use asynchronous processing or background jobs where practical.
+
+For a development environment without a job queue, implement a reliable database-backed processing mechanism with retry handling.
+
+# 12. TESTING AND QUALITY ASSURANCE
+
+Do not declare completion without testing.
+
+Test these complete user journeys:
+
+### Journey 1: Lost item reporting
+A user registers, logs in, uploads a photograph, submits a lost report and sees it in their dashboard.
+
+### Journey 2: Found item reporting
+Another user submits a found report and the application stores the item and analyzes its attributes.
+
+### Journey 3: AI matching
+The system identifies a relevant lost-and-found pair and generates an explainable match score.
+
+### Journey 4: Verification
+The owner receives a notification, opens the verification case, answers questions and receives an appropriate verification result.
+
+### Journey 5: Recovery
+Both parties coordinate safely, confirm the handover and complete the recovery case.
+
+### Journey 6: Privacy
+Verify that users cannot access unauthorized reports, messages, verification records or administrative functions.
+
+### Journey 7: Mobile
+Verify all essential workflows at mobile screen sizes.
+
+Fix all critical bugs.
+
+Run:
+- TypeScript checks.
+- Linting.
+- Production build.
+- Relevant unit tests.
+- Relevant integration tests.
+
+# 13. PROJECT STRUCTURE
+
+Organize the code professionally.
+
+Use a maintainable structure such as:
+
+src/
+  app/
+    (public)/
+    (auth)/
+    dashboard/
+    admin/
+    api/
+  components/
+    ui/
+    dashboard/
+    reports/
+    matches/
+    verification/
+    recovery/
+  lib/
+    supabase/
+    ai/
+    matching/
+    agents/
+    notifications/
+    security/
+    validation/
+  services/
+  hooks/
+  types/
+  utils/
+
+supabase/
+  migrations/
+  seed.sql
+
+public/
+  assets/
+
+Also include:
+- README.md
+- .env.example
+- package.json
+- configuration files
+- testing setup.
+
+# 14. IMPLEMENTATION ORDER
+
+Execute the entire development process independently.
+
+Phase 1: Initialize the project and design system.
+
+Phase 2: Build the database and authentication.
+
+Phase 3: Build the public landing page and dashboard.
+
+Phase 4: Implement lost and found reporting.
+
+Phase 5: Implement image storage and AI image analysis.
+
+Phase 6: Implement the hybrid matching engine.
+
+Phase 7: Implement ownership verification.
+
+Phase 8: Implement the agentic recovery workflow.
+
+Phase 9: Implement notifications, messaging and recovery tracking.
+
+Phase 10: Implement administration and moderation.
+
+Phase 11: Add seed data and demo mode.
+
+Phase 12: Run tests, fix bugs and optimize the application.
+
+Do not stop after any individual phase.
+
+# 15. FINAL ACCEPTANCE CRITERIA
+
+The project is complete only when:
+
+- The application starts successfully.
+- The landing page looks professional.
+- Authentication works.
+- Database persistence works.
+- Lost reports can be submitted.
+- Found reports can be submitted.
+- Photographs can be uploaded and displayed.
+- AI image analysis works when configured.
+- Matching works and produces explainable scores.
+- Potential matches appear in dashboards.
+- Verification questions are generated.
+- Verification responses are processed securely.
+- Recovery cases can progress through their lifecycle.
+- Notifications work.
+- Messaging is protected.
+- Administrator permissions work.
+- Mobile layouts work.
+- Error handling works.
+- No critical TypeScript or build errors remain.
+- There are no fake buttons or dead navigation links.
+- The README explains setup and execution.
+
+# 16. FINAL DELIVERY
+
+After implementation, provide:
+
+1. Completed application overview.
+2. Technology architecture.
+3. Database schema and migration status.
+4. AI integration status.
+5. Implemented agentic workflows.
+6. Demo account details, if configured.
+7. Environment variables required.
+8. Local development instructions.
+9. Deployment instructions.
+10. Testing results.
+11. Any limitations caused by unavailable external API keys.
+
+If an external API key is missing, do not stop development. Complete the integration, implement an honest fallback mode and clearly explain how to activate the real service.
+
+**FINAL INSTRUCTION:**
+
+Build RECLAIM as a complete, polished, working AI-powered recovery platform.
+
+Think like a senior engineer, design like a world-class SaaS product designer, implement like a professional full-stack team and test like the application is going to be evaluated by experienced technical judges.
+
+Do not give me another plan. Do not give me only code snippets. Build the complete application.
+
+**The goal is not to demonstrate a concept. The goal is to deliver a working product worthy of winning Prompt Wars.**
