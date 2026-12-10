@@ -78,6 +78,7 @@ import {
 } from '../lib/verification/evaluator.ts';
 import type { MatchRecord, PlatformStats } from '../types/reclaim.ts';
 import { isIndiaCountry, isWithinIndia } from '../types/reclaim.ts';
+import { connectRouter } from './connectRoutes.ts';
 
 function validateIndianLocation(d: {
   latitude?: number | null;
@@ -2059,22 +2060,29 @@ apiRouter.post('/agent/chat', requireAuth, async (req: AuthedRequest, res) => {
     matches: 'In AI Matches, you can inspect 6-signal confidence breakdowns and initiate ownership verification.',
     verification: 'In Verification Center, owners answer detective questions to confirm identity before handover.',
     recovery: 'In Recovery Tracker, you can follow all 11 recovery stages from submission to handover.',
-    messages: 'In Messages, verified parties coordinate safe pickup once verification unlocks a thread.',
+    messages:
+      'In Messages (FINDIGO CONNECT), finders and owners communicate end-to-end encrypted, verify ownership privately, optionally share location with consent, and coordinate safe public handover.',
     settings: 'In Settings, you can manage your profile details, contact preferences, and map layer defaults.',
     report_wizard: 'In the Lost Item Wizard, upload photos for Gemini visual extraction and select an India location pin on the live map.',
   };
 
   let topicNote = contextHelpNotes[safeContext] ?? 'Use the left navigation to explore reports, inspect AI matches, verify ownership, or track recoveries.';
-  if (normalizedMsg.includes('report')) {
+  if (normalizedMsg.includes('report') && normalizedMsg.includes('suspicious')) {
+    topicNote =
+      'If someone behaves suspiciously, asks for money/ransom, or pressures you into an unsafe private location, use "Block" and "Report" directly in the FINDIGO CONNECT chat header and never share personal financial details.';
+  } else if (normalizedMsg.includes('report')) {
     topicNote = 'To report a lost item, click "Report Lost Item" in the sidebar, upload up to 2 photos for automatic AI item detail extraction, pin the India location on the interactive map, and add private verification clues.';
   } else if (normalizedMsg.includes('match')) {
     topicNote = `You currently have ${myMatches.length} AI match(es). Open "AI Matches" in the sidebar to inspect 6-signal confidence scores and start ownership verification.`;
   } else if (normalizedMsg.includes('verify') || normalizedMsg.includes('ownership')) {
-    topicNote = 'To verify ownership, open "Verification Center" in the sidebar and answer the detective questions referencing your confidential item traits. Human confirmation is always required before handover.';
+    topicNote = 'To verify ownership, open "Verification Center" or ask private verification questions inside FINDIGO CONNECT. Human owner confirmation is always required before handover.';
+  } else if (normalizedMsg.includes('handover') || normalizedMsg.includes('location') || normalizedMsg.includes('meet')) {
+    topicNote =
+      'For safe handover, meet only in busy daylight public spots (police help desks, campus security, metro stations, or bank/mall lobbies), verify ownership details first, and only share live location temporarily when actively meeting.';
   } else if (normalizedMsg.includes('recovery') || normalizedMsg.includes('process')) {
     topicNote = `FINDIGO tracks recoveries across 11 stages from Report Submitted to Recovery Completed. You currently have ${myRecoveryCases.length} active recovery case(s) in "Recovery Tracker".`;
   } else if (normalizedMsg.includes('navigate') || normalizedMsg.includes('help')) {
-    topicNote = 'Use the left sidebar for Explore, My Lost Items, AI Matches, Verification Center, Recovery Tracker, Messages, and Settings.';
+    topicNote = 'Use the left sidebar for Explore, My Lost Items, AI Matches, Verification Center, Recovery Tracker, Messages (FINDIGO CONNECT), and Settings.';
   }
 
   const fallbackReply = `Live AI generation is temporarily unavailable right now. Account summary: ${myItems.length} report(s), ${myMatches.length} AI match(es), and ${myRecoveryCases.length} recovery case(s). ${topicNote}`;
@@ -2100,8 +2108,10 @@ apiRouter.post('/agent/chat', requireAuth, async (req: AuthedRequest, res) => {
     const systemInstruction = [
       'You are the FINDIGO AI Assistant, an expert lost-and-found recovery assistant helping authenticated users navigate FINDIGO and track their lost items.',
       'You have access ONLY to the authenticated user\'s authorized summary records provided below. Never expose confidential verification answers, passwords, session tokens, or other users\' private reports.',
+      'End-to-end encrypted FINDIGO CONNECT chats are strictly private: you NEVER have automatic access to encrypted chat contents unless the user explicitly shares a specific message with you.',
+      'Never declare ownership verified on behalf of an owner — only the human item owner can verify ownership and mark an item recovered.',
       'Never fabricate match results, items, or platform capabilities.',
-      'Supported FINDIGO capabilities you can guide users on: (1) Reporting lost items with Gemini photo analysis and the India-restricted live map pin picker, (2) Discovering items in Explore, (3) Managing reports in My Lost Items, (4) Inspecting 6-signal matches in AI Matches, (5) Completing Detective Ownership Verification in Verification Center, (6) Following the 11-stage Recovery Tracker, (7) Private recovery Messages once unlocked, and (8) Account/Privacy Settings.',
+      'Supported FINDIGO capabilities you can guide users on: (1) Reporting lost items with Gemini photo analysis and the India-restricted live map pin picker, (2) Discovering items in Explore and initiating FINDIGO CONNECT via "I Found This Item", (3) Managing reports in My Lost Items, (4) Inspecting 6-signal matches in AI Matches, (5) Completing Ownership Verification in Verification Center or inside FINDIGO CONNECT, (6) Safe public handover tips & consent-based location sharing, (7) Reporting or blocking suspicious behavior, and (8) Account/Privacy Settings.',
       'Keep replies concise, clear, structured, and directly helpful.',
       `USER AUTHORIZED DATA CONTEXT:\n${JSON.stringify(contextData)}`,
     ].join('\n\n');
@@ -2628,6 +2638,8 @@ apiRouter.get('/maps/place-details', async (req, res) => {
     res.status(500).json({ error: 'Failed to retrieve place details' });
   }
 });
+
+apiRouter.use('/connect', connectRouter);
 
 apiRouter.use((_req, res) => {
   res.status(404).json({ error: 'API endpoint not found.' });

@@ -189,3 +189,139 @@ export const updateReportSchema = z
       });
     }
   });
+
+// --- FINDIGO CONNECT E2EE SCHEMAS ---
+
+export const wrappedDeviceKeySchema = z.object({
+  ephemeralPubB64: z.string().min(32).max(200),
+  keyIvB64: z.string().min(12).max(64),
+  wrappedKeyB64: z.string().min(32).max(200),
+  spkId: z.number().int().positive().nullable().optional(),
+  otpId: z.number().int().nonnegative().nullable().optional(),
+});
+
+export const e2eeEnvelopeSchema = z.object({
+  senderDeviceId: z.string().min(4).max(120),
+  ciphertextB64: z.string().min(8).max(400_000),
+  ivB64: z.string().min(12).max(64),
+  wrappedKeys: z.record(z.string(), wrappedDeviceKeySchema).refine((obj) => Object.keys(obj).length >= 1, {
+    message: 'At least one wrapped device key is required.',
+  }),
+  senderSigB64: z.string().min(32).max(256),
+  seqNum: z.number().int().nonnegative(),
+});
+
+export const registerDeviceSchema = z.object({
+  deviceId: z.string().min(8).max(120),
+  deviceLabel: z.string().trim().min(2).max(80),
+  identityDhPub: z.string().min(32).max(128),
+  identitySigPub: z.string().min(32).max(128),
+  signedPrekeyPub: z.string().min(32).max(128),
+  signedPrekeySig: z.string().min(32).max(256),
+  signedPrekeyId: z.number().int().positive(),
+  oneTimePrekeys: z
+    .array(
+      z.object({
+        id: z.number().int().positive(),
+        pubKey: z.string().min(32).max(128),
+      })
+    )
+    .max(50)
+    .default([]),
+  fingerprint: z.string().min(12).max(128),
+});
+
+export const rotateDeviceKeysSchema = z.object({
+  deviceId: z.string().min(8).max(120),
+  signedPrekeyPub: z.string().min(32).max(128),
+  signedPrekeySig: z.string().min(32).max(256),
+  signedPrekeyId: z.number().int().positive(),
+  oneTimePrekeys: z
+    .array(
+      z.object({
+        id: z.number().int().positive(),
+        pubKey: z.string().min(32).max(128),
+      })
+    )
+    .max(50)
+    .default([]),
+});
+
+export const initiateConnectConversationSchema = z.object({
+  itemId: z.string().min(1).max(120),
+  initialEnvelope: e2eeEnvelopeSchema.optional(),
+});
+
+export const sendConnectMessageSchema = z.object({
+  messageId: z.string().min(8).max(120).optional(),
+  messageKind: z.enum(['chat', 'verification', 'location', 'handover']).default('chat'),
+  envelope: e2eeEnvelopeSchema,
+  replyToId: z.string().max(120).nullable().optional(),
+  attachmentId: z.string().max(120).nullable().optional(),
+  locationSessionId: z.string().max(120).nullable().optional(),
+});
+
+export const editConnectMessageSchema = z.object({
+  envelope: e2eeEnvelopeSchema,
+});
+
+export const deleteConnectMessageSchema = z.object({
+  scope: z.enum(['sender', 'everyone']),
+});
+
+export const reactConnectMessageSchema = z.object({
+  reactionId: z.string().min(4).max(120),
+  envelope: e2eeEnvelopeSchema,
+});
+
+export const uploadEncryptedAttachmentSchema = z.object({
+  conversationId: z.string().min(1).max(120),
+  mediaClass: z.enum(['image', 'video', 'audio', 'document']),
+  ciphertextB64: z.string().min(16).max(22_000_000),
+});
+
+export const startLocationShareSchema = z.object({
+  mode: z.enum(['snapshot', 'live']),
+  durationMinutes: z.number().int().min(0).max(480),
+  envelope: e2eeEnvelopeSchema,
+});
+
+export const updateLocationShareSchema = z.object({
+  envelope: e2eeEnvelopeSchema,
+});
+
+export const connectVerificationAskSchema = z.object({
+  envelope: e2eeEnvelopeSchema,
+});
+
+export const connectVerificationEvidenceSchema = z.object({
+  verificationId: z.string().min(1).max(120),
+  envelope: e2eeEnvelopeSchema,
+});
+
+export const connectVerificationDecisionSchema = z.object({
+  verificationId: z.string().min(1).max(120),
+  decision: z.enum(['confirmed', 'rejected']),
+  envelope: e2eeEnvelopeSchema,
+});
+
+export const connectHandoverProposeSchema = z.object({
+  envelope: e2eeEnvelopeSchema,
+});
+
+export const connectHandoverActionSchema = z.object({
+  action: z.enum(['accept', 'decline', 'mark_handed_over', 'owner_confirm_receipt']),
+});
+
+export const connectReportSchema = z.object({
+  messageId: z.string().max(120).nullable().optional(),
+  reason: z.enum([
+    'harassment_or_threats',
+    'extortion_or_ransom',
+    'suspicious_link_or_scam',
+    'fake_claim_or_impersonation',
+    'unsafe_handover_location',
+    'other',
+  ]),
+  details: z.string().trim().max(800).default(''),
+});

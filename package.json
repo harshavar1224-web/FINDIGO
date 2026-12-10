@@ -10,12 +10,15 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/matching/engine.test.ts src/lib/verification/evaluator.test.ts src/server/ai/geminiService.test.ts src/server/auth/auth.test.ts src/components/assistant/FloatingAiAssistant.test.ts"
+    "test": "tsx --test src/lib/matching/engine.test.ts src/lib/verification/evaluator.test.ts src/server/ai/geminiService.test.ts src/server/auth/auth.test.ts src/components/assistant/FloatingAiAssistant.test.ts src/server/connect.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/leaflet": "^1.9.23",
+    "@types/ws": "^8.18.2",
     "@vis.gl/react-google-maps": "^1.10.2",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
@@ -26,6 +29,7 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0",
+    "ws": "^8.23.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

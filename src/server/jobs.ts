@@ -6,6 +6,7 @@ import {
 } from './agents/recoveryAgent.ts';
 import { isEligibleForScheduledCleanup } from '../lib/verification/evaluator.ts';
 import { recordAuditLog } from './security.ts';
+import { expireStaleLocationSessions } from './connectRoutes.ts';
 
 let processing = false;
 let schedulerStarted = false;
@@ -175,7 +176,16 @@ export function startBackgroundScheduler(): void {
   }, 1_500);
   bootTimer.unref();
 
-  // Execute every 15 minutes so recovered public references are guaranteed purged within max 24h
+  // Execute every 1 minute for live location expiry & every 15 minutes for public recovery cleanup
+  const locExpiryInterval = setInterval(() => {
+    try {
+      expireStaleLocationSessions();
+    } catch {
+      // ignore
+    }
+  }, 60_000);
+  locExpiryInterval.unref();
+
   const interval = setInterval(() => {
     try {
       runScheduledRecoveryCleanup();

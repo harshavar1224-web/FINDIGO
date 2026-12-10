@@ -10,6 +10,7 @@ interface NotificationsViewProps {
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
   onSelectTab: (tab: DashboardTab) => void;
+  onNavigate?: (path: string) => void;
 }
 
 export function NotificationsView({
@@ -18,6 +19,7 @@ export function NotificationsView({
   onMarkRead,
   onMarkAllRead,
   onSelectTab,
+  onNavigate,
 }: NotificationsViewProps) {
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
@@ -28,7 +30,10 @@ export function NotificationsView({
     if (!n.readAt) {
       onMarkRead(n.id);
     }
-    if (n.deepLink.includes('verification')) onSelectTab('verification');
+    if (n.deepLink.includes('messages')) {
+      if (onNavigate) onNavigate(n.deepLink);
+      onSelectTab('messages');
+    } else if (n.deepLink.includes('verification')) onSelectTab('verification');
     else if (n.deepLink.includes('recovery')) onSelectTab('recovery');
     else if (n.deepLink.includes('matches')) onSelectTab('matches');
     else if (n.deepLink.includes('lost')) onSelectTab('lost');

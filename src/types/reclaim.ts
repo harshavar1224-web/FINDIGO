@@ -311,7 +311,12 @@ export interface NotificationItem {
     | 'verification_response_received'
     | 'recovery_coordination_started'
     | 'recovery_completed'
-    | 'case_update';
+    | 'case_update'
+    | 'new_recovery_chat'
+    | 'new_encrypted_message'
+    | 'verification_decision'
+    | 'location_share_invite'
+    | 'handover_proposal';
   relatedCaseId: string | null;
   deepLink: string;
   readAt: string | null;
@@ -338,6 +343,241 @@ export interface ConversationView {
   lastMessage: string | null;
   lastMessageAt: string | null;
   unreadCount: number;
+}
+
+// --- FINDIGO CONNECT: E2EE Person-to-Person Recovery Chat ---
+
+export type ConnectConversationStatus =
+  | 'pending_owner'
+  | 'active'
+  | 'declined'
+  | 'closed'
+  | 'blocked'
+  | 'recovered';
+
+export type ConnectVerificationStatus =
+  | 'not_started'
+  | 'question_asked'
+  | 'evidence_submitted'
+  | 'confirmed'
+  | 'rejected';
+
+export type ConnectRecoveryStatus =
+  | 'coordinating'
+  | 'handover_proposed'
+  | 'handover_accepted'
+  | 'handed_over'
+  | 'owner_confirmed'
+  | 'closed';
+
+export interface E2eeWrappedDeviceKey {
+  ephemeralPubB64: string;
+  keyIvB64: string;
+  wrappedKeyB64: string;
+  spkId?: number | null;
+  otpId?: number | null;
+}
+
+export interface E2eeEncryptedEnvelope {
+  senderDeviceId: string;
+  ciphertextB64: string;
+  ivB64: string;
+  wrappedKeys: Record<string, E2eeWrappedDeviceKey>;
+  senderSigB64: string;
+  seqNum: number;
+}
+
+export interface UserDevicePublic {
+  id: string;
+  userId: string;
+  deviceLabel: string;
+  identityDhPub: string;
+  identitySigPub: string;
+  signedPrekeyPub: string;
+  signedPrekeySig: string;
+  signedPrekeyId: number;
+  oneTimePrekeyCount: number;
+  fingerprint: string;
+  revokedAt: string | null;
+  createdAt: string;
+  lastSeenAt: string;
+}
+
+export interface ConnectMessageReactionRecord {
+  id: string;
+  userId: string;
+  deviceId: string;
+  ciphertextB64: string;
+  ivB64: string;
+  wrappedKeys: Record<string, E2eeWrappedDeviceKey>;
+  senderSigB64: string;
+  createdAt: string;
+}
+
+export interface ConnectEditRevisionRecord {
+  ciphertextB64: string;
+  ivB64: string;
+  wrappedKeys: Record<string, E2eeWrappedDeviceKey>;
+  senderSigB64: string;
+  senderDeviceId: string;
+  seqNum: number;
+  editedAt: string;
+}
+
+export interface ConnectMessageRecord {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  senderDeviceId: string;
+  messageKind: 'system' | 'chat' | 'verification' | 'location' | 'handover';
+  systemEvent: string | null;
+  ciphertextB64: string;
+  ivB64: string;
+  wrappedKeys: Record<string, E2eeWrappedDeviceKey>;
+  senderSigB64: string;
+  seqNum: number;
+  replyToId: string | null;
+  attachmentId: string | null;
+  locationSessionId: string | null;
+  editedAt: string | null;
+  editHistory: ConnectEditRevisionRecord[];
+  deletedScope: 'sender' | 'everyone' | null;
+  deletedBy: string | null;
+  deletedAt: string | null;
+  reactions: ConnectMessageReactionRecord[];
+  deliveredTo: string[];
+  readBy: string[];
+  createdAt: string;
+}
+
+export interface ConnectConversationItemSummary {
+  id: string;
+  referenceCode: string;
+  itemName: string;
+  category: string;
+  primaryColor: string;
+  generalLocation: string;
+  status: ItemStatus;
+  imageUrl: string | null;
+  reportedAt: string;
+}
+
+export interface ConnectParticipantSummary {
+  id: string;
+  fullName: string;
+  roleInChat: 'finder' | 'owner';
+}
+
+export interface ConnectConversationView {
+  id: string;
+  itemId: string;
+  finderId: string;
+  ownerId: string;
+  myRole: 'finder' | 'owner';
+  status: ConnectConversationStatus;
+  verificationStatus: ConnectVerificationStatus;
+  recoveryStatus: ConnectRecoveryStatus;
+  ownerAcceptedAt: string | null;
+  declinedAt: string | null;
+  closedAt: string | null;
+  blockedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  unreadCount: number;
+  item: ConnectConversationItemSummary;
+  counterparty: ConnectParticipantSummary;
+  lastMessage: ConnectMessageRecord | null;
+}
+
+export interface ConnectLocationSessionRecord {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  mode: 'snapshot' | 'live';
+  durationMinutes: number;
+  status: 'active' | 'stopped' | 'expired';
+  latestEnvelope: E2eeEncryptedEnvelope;
+  startedAt: string;
+  expiresAt: string | null;
+  stoppedAt: string | null;
+  updatedAt: string;
+}
+
+export interface ConnectVerificationRecord {
+  id: string;
+  conversationId: string;
+  createdBy: string;
+  status: 'question_asked' | 'evidence_submitted' | 'confirmed' | 'rejected';
+  questionEnvelope: E2eeEncryptedEnvelope;
+  evidenceEnvelope: E2eeEncryptedEnvelope | null;
+  decisionEnvelope: E2eeEncryptedEnvelope | null;
+  decidedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConnectHandoverRecord {
+  id: string;
+  conversationId: string;
+  proposedBy: string;
+  status: 'proposed' | 'accepted' | 'declined' | 'handed_over' | 'owner_confirmed' | 'completed';
+  proposalEnvelope: E2eeEncryptedEnvelope;
+  handedOverAt: string | null;
+  ownerConfirmedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DecryptedConnectPayload {
+  v: 1;
+  type: 'text' | 'attachment' | 'location' | 'verification_question' | 'verification_evidence' | 'verification_decision' | 'handover_proposal';
+  text?: string;
+  attachment?: {
+    attachmentId: string;
+    fileName: string;
+    mimeType: string;
+    byteSize: number;
+    mediaClass: 'image' | 'video' | 'audio' | 'document';
+    fileKeyB64: string;
+    fileIvB64: string;
+    durationSec?: number;
+  };
+  location?: {
+    mode: 'snapshot' | 'live';
+    latitude: number;
+    longitude: number;
+    label: string;
+    area?: string;
+    city?: string;
+    durationMinutes?: number;
+    expiresAt?: string | null;
+    updatedAt: string;
+  };
+  verification?: {
+    verificationId: string;
+    prompt?: string;
+    hint?: string;
+    answerText?: string;
+    decision?: 'confirmed' | 'rejected';
+    note?: string;
+    attachmentId?: string;
+    fileKeyB64?: string;
+    fileIvB64?: string;
+    fileName?: string;
+    mimeType?: string;
+  };
+  handover?: {
+    handoverId: string;
+    locationLabel: string;
+    area?: string;
+    city?: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    proposedTime: string;
+    note?: string;
+  };
 }
 
 export interface AgentLogEntry {

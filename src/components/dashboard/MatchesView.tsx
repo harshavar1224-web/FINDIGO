@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { AlertCircle, CheckCircle2, HelpCircle, ShieldCheck, Sparkles, XCircle } from 'lucide-react';
-import type { MatchRecord } from '../../types/reclaim.ts';
+import { AlertCircle, CheckCircle2, HandHeart, HelpCircle, ShieldCheck, Sparkles, XCircle } from 'lucide-react';
+import type { ItemReport, MatchRecord } from '../../types/reclaim.ts';
 import { apiRequest } from '../../lib/api.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
+import { isItemPubliclyDiscoverable } from '../../lib/verification/evaluator.ts';
 import { ConfidenceMeter } from '../ui/ConfidenceMeter.tsx';
 import { ItemImage } from '../ui/ItemImage.tsx';
 import { StatusIndicator } from '../ui/StatusBadge.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
+import { FoundItemContactModal } from '../connect/FoundItemContactModal.tsx';
 import type { DashboardTab } from '../layout/Sidebar.tsx';
 
 interface MatchesViewProps {
@@ -15,6 +17,7 @@ interface MatchesViewProps {
   onSelectMatch: (id: string) => void;
   onRefresh: () => Promise<void>;
   onSelectTab: (tab: DashboardTab) => void;
+  onOpenConnectConversation?: (conversationId: string) => void;
 }
 
 export function MatchesView({
@@ -23,9 +26,11 @@ export function MatchesView({
   onSelectMatch,
   onRefresh,
   onSelectTab,
+  onOpenConnectConversation,
 }: MatchesViewProps) {
-  const { pushToast } = useAuth();
+  const { user, pushToast } = useAuth();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [contactTarget, setContactTarget] = useState<ItemReport | null>(null);
 
   const visibleMatches = matches.filter((m) => m.confidenceScore >= 50);
   const activeMatch =
@@ -279,7 +284,21 @@ export function MatchesView({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  {activeMatch.lostItem &&
+                    user &&
+                    user.id !== activeMatch.lostItem.ownerId &&
+                    isItemPubliclyDiscoverable(activeMatch.lostItem) && (
+                      <button
+                        type="button"
+                        onClick={() => setContactTarget(activeMatch.lostItem!)}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] border border-[#86C9B6]/60 bg-[#438C78] text-white text-xs font-semibold hover:bg-[#357563] cursor-pointer"
+                      >
+                        <HandHeart className="w-4 h-4" aria-hidden="true" />
+                        <span>I Found This Item</span>
+                      </button>
+                    )}
+
                   {activeMatch.status !== 'rejected' && !activeMatch.verificationCaseId && (
                     <button
                       type="button"
@@ -316,6 +335,24 @@ export function MatchesView({
             </div>
           )}
         </div>
+      )}
+
+      {contactTarget && (
+        <FoundItemContactModal
+          item={contactTarget}
+          onClose={() => setContactTarget(null)}
+          onOpenedConversation={(convId, pendingDraft) => {
+            if (pendingDraft && typeof window !== 'undefined') {
+              window.sessionStorage.setItem(`findigo_connect_draft:${convId}`, pendingDraft);
+            }
+            setContactTarget(null);
+            if (onOpenConnectConversation) {
+              onOpenConnectConversation(convId);
+            } else {
+              onSelectTab('messages');
+            }
+          }}
+        />
       )}
     </div>
   );

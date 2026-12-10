@@ -1,11 +1,13 @@
 import 'dotenv/config';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import { apiRouter, serveUploadHandler } from './src/server/routes.ts';
 import { seedDemoDatabase } from './src/server/seed.ts';
 import { processPendingJobs, startBackgroundScheduler } from './src/server/jobs.ts';
+import { attachConnectWebSocketServer } from './src/server/ws.ts';
 
 async function startServer() {
   seedDemoDatabase();
@@ -14,7 +16,7 @@ async function startServer() {
 
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '12mb' }));
+  app.use(express.json({ limit: '25mb' }));
 
   // Mount API routes
   app.use('/api', apiRouter);
@@ -56,7 +58,9 @@ async function startServer() {
   });
 
   const port = Number(process.env.PORT) || 3000;
-  app.listen(port, '0.0.0.0', () => {
+  const httpServer = http.createServer(app);
+  attachConnectWebSocketServer(httpServer);
+  httpServer.listen(port, '0.0.0.0', () => {
     console.log(`FINDIGO server running on http://0.0.0.0:${port}`);
   });
 }

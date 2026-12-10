@@ -111,6 +111,7 @@ function AppRouter() {
         ? (rawTab as DashboardTab | 'admin')
         : 'explore';
     const initialMatchId = search.get('match');
+    const initialConnectId = search.get('connect');
     return (
       <>
         {quotaExceeded && (
@@ -132,6 +133,7 @@ function AppRouter() {
         <DashboardPage
           initialTab={initialTab}
           initialMatchId={initialMatchId}
+          initialConnectId={initialConnectId}
           onNavigate={navigate}
           onTabChange={setCurrentDashboardTab}
           onUnreadCountChange={setUnreadCount}

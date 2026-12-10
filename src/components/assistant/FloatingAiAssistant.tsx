@@ -90,10 +90,10 @@ const CONTEXT_CONFIG_MAP: Record<AssistantPageContext, ContextConfig> = {
       'You are in the Recovery Tracker. I can summarize your active 11-stage recovery timelines and handover coordination steps.',
   },
   messages: {
-    label: 'Messages',
-    contextualPrompt: 'How do private recovery messages work?',
+    label: 'FINDIGO CONNECT',
+    contextualPrompt: 'How do end-to-end encrypted recovery chats and safe handovers work?',
     welcomeHint:
-      'You are in Messages. Ask me about secure in-app pickup coordination or when conversations unlock.',
+      'You are in FINDIGO CONNECT. Your private chats are end-to-end encrypted and I never read them automatically. You can ask general safety or handover questions, or explicitly share a single message with me using "Ask AI about this message".',
   },
   settings: {
     label: 'Settings',
@@ -380,6 +380,28 @@ export function FloatingAiAssistant({
       setLoading(false);
     }
   };
+
+  const sendMessageRef = useRef(sendMessage);
+  sendMessageRef.current = sendMessage;
+
+  // Listen strictly for explicit user-approved "Ask AI about this message" events from FINDIGO CONNECT
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const custom = event as CustomEvent<{ messageText?: string; itemName?: string }>;
+      const msg = custom.detail?.messageText?.trim();
+      if (!msg) return;
+      const itemLabel = custom.detail?.itemName?.trim() || 'Lost Item';
+      ensureInitialized();
+      setIsOpen(true);
+      setIsMinimized(false);
+      const framedPrompt = `I chose to share this single message from my FINDIGO CONNECT chat regarding "${itemLabel}" for safety & recovery advice:\n\n"${msg}"\n\nPlease suggest safe next steps or verification questions.`;
+      window.setTimeout(() => {
+        void sendMessageRef.current(framedPrompt);
+      }, 40);
+    };
+    window.addEventListener('findigo:ask-ai-about-message', handler);
+    return () => window.removeEventListener('findigo:ask-ai-about-message', handler);
+  }, [ensureInitialized]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

@@ -1,18 +1,30 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Lock, MessageSquare, Send } from 'lucide-react';
+import { Lock, MessageSquare, Send, ShieldCheck } from 'lucide-react';
 import { apiRequest } from '../../lib/api.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
 import type { ConversationView, MessageItem } from '../../types/reclaim.ts';
 import { EmptyState } from '../ui/EmptyState.tsx';
+import { ConnectChatWorkspace } from '../connect/ConnectChatWorkspace.tsx';
 
-export function MessagesView() {
+interface MessagesViewProps {
+  initialConnectId?: string | null;
+}
+
+export function MessagesView({ initialConnectId = null }: MessagesViewProps) {
   const { user, pushToast } = useAuth();
+  const [channelMode, setChannelMode] = useState<'connect' | 'legacy'>('connect');
   const [conversations, setConversations] = useState<ConversationView[]>([]);
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (initialConnectId) {
+      setChannelMode('connect');
+    }
+  }, [initialConnectId]);
 
   const loadConversations = useCallback(async () => {
     try {
@@ -38,14 +50,16 @@ export function MessagesView() {
   }, []);
 
   useEffect(() => {
-    void loadConversations();
-  }, [loadConversations]);
+    if (channelMode === 'legacy') {
+      void loadConversations();
+    }
+  }, [channelMode, loadConversations]);
 
   useEffect(() => {
-    if (selectedConvId) {
+    if (channelMode === 'legacy' && selectedConvId) {
       void loadMessages(selectedConvId);
     }
-  }, [selectedConvId, loadMessages]);
+  }, [channelMode, selectedConvId, loadMessages]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,16 +84,51 @@ export function MessagesView() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold text-[#1A2D42]">
-          Messages
-        </h1>
-        <p className="mt-1 text-sm text-[#64717D]">
-          Private communication channels scoped strictly to matched participants. Personal phone numbers and emails are never shared automatically.
-        </p>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="font-display text-2xl font-bold text-[#1A2D42]">
+              FINDIGO CONNECT
+            </h1>
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#1A2D42] text-white text-[11px] font-semibold">
+              <ShieldCheck className="w-3 h-3 text-emerald-300" aria-hidden="true" />
+              E2EE
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-[#64717D]">
+            End-to-end encrypted Finder-to-Owner recovery chat, consent-based India live location, ownership verification, and safe handover.
+          </p>
+        </div>
+
+        <div className="inline-flex items-center p-1 rounded-[12px] bg-white border border-[#C5CDD1] self-start">
+          <button
+            type="button"
+            onClick={() => setChannelMode('connect')}
+            className={`px-3 py-1.5 rounded-[9px] text-xs font-semibold transition-colors cursor-pointer ${
+              channelMode === 'connect'
+                ? 'bg-[#1A2D42] text-white'
+                : 'text-[#64717D] hover:text-[#1A2D42]'
+            }`}
+          >
+            Encrypted Connect
+          </button>
+          <button
+            type="button"
+            onClick={() => setChannelMode('legacy')}
+            className={`px-3 py-1.5 rounded-[9px] text-xs font-semibold transition-colors cursor-pointer ${
+              channelMode === 'legacy'
+                ? 'bg-[#1A2D42] text-white'
+                : 'text-[#64717D] hover:text-[#1A2D42]'
+            }`}
+          >
+            Case Threads
+          </button>
+        </div>
       </div>
 
-      {loading ? (
+      {channelMode === 'connect' ? (
+        <ConnectChatWorkspace initialConversationId={initialConnectId} />
+      ) : loading ? (
         <div className="rounded-2xl border border-[#C5CDD1] bg-white p-8 text-sm text-[#64717D]">
           Loading private case threads...
         </div>

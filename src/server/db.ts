@@ -239,6 +239,157 @@ db.exec(`
     result_json TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
+
+  -- FINDIGO CONNECT: End-to-End Encrypted Finder-to-Owner Recovery System
+  CREATE TABLE IF NOT EXISTS user_devices (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    device_label TEXT NOT NULL,
+    identity_dh_pub TEXT NOT NULL,
+    identity_sig_pub TEXT NOT NULL,
+    signed_prekey_pub TEXT NOT NULL,
+    signed_prekey_sig TEXT NOT NULL,
+    signed_prekey_id INTEGER NOT NULL DEFAULT 1,
+    one_time_prekeys_json TEXT NOT NULL DEFAULT '[]',
+    fingerprint TEXT NOT NULL,
+    revoked_at TEXT,
+    created_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_user_devices_user ON user_devices(user_id, revoked_at);
+
+  CREATE TABLE IF NOT EXISTS connect_conversations (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    finder_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    owner_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'pending_owner'
+      CHECK (status IN ('pending_owner', 'active', 'declined', 'closed', 'blocked', 'recovered')),
+    owner_accepted_at TEXT,
+    declined_at TEXT,
+    closed_at TEXT,
+    blocked_by TEXT REFERENCES profiles(id),
+    verification_status TEXT NOT NULL DEFAULT 'not_started'
+      CHECK (verification_status IN ('not_started', 'question_asked', 'evidence_submitted', 'confirmed', 'rejected')),
+    recovery_status TEXT NOT NULL DEFAULT 'coordinating'
+      CHECK (recovery_status IN ('coordinating', 'handover_proposed', 'handover_accepted', 'handed_over', 'owner_confirmed', 'closed')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(item_id, finder_id, owner_id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_connect_conv_finder ON connect_conversations(finder_id, updated_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_connect_conv_owner ON connect_conversations(owner_id, updated_at DESC);
+
+  CREATE TABLE IF NOT EXISTS connect_messages (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES connect_conversations(id) ON DELETE CASCADE,
+    sender_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    sender_device_id TEXT NOT NULL,
+    message_kind TEXT NOT NULL CHECK (message_kind IN ('system', 'chat', 'verification', 'location', 'handover')),
+    system_event TEXT,
+    ciphertext_b64 TEXT NOT NULL,
+    iv_b64 TEXT NOT NULL,
+    wrapped_keys_json TEXT NOT NULL DEFAULT '{}',
+    sender_sig_b64 TEXT NOT NULL DEFAULT '',
+    seq_num INTEGER NOT NULL DEFAULT 0,
+    reply_to_id TEXT,
+    attachment_id TEXT,
+    location_session_id TEXT,
+    edited_at TEXT,
+    edit_history_json TEXT NOT NULL DEFAULT '[]',
+    deleted_scope TEXT CHECK (deleted_scope IN ('sender', 'everyone')),
+    deleted_by TEXT,
+    deleted_at TEXT,
+    hidden_for_json TEXT NOT NULL DEFAULT '[]',
+    reactions_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_connect_messages_conv ON connect_messages(conversation_id, created_at ASC);
+
+  CREATE TABLE IF NOT EXISTS connect_receipts (
+    message_id TEXT NOT NULL REFERENCES connect_messages(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    delivered_at TEXT,
+    read_at TEXT,
+    PRIMARY KEY (message_id, user_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS connect_attachments (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES connect_conversations(id) ON DELETE CASCADE,
+    uploader_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    storage_name TEXT NOT NULL UNIQUE,
+    ciphertext_bytes INTEGER NOT NULL,
+    ciphertext_sha256 TEXT NOT NULL,
+    media_class TEXT NOT NULL CHECK (media_class IN ('image', 'video', 'audio', 'document')),
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS connect_location_sessions (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES connect_conversations(id) ON DELETE CASCADE,
+    sender_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    mode TEXT NOT NULL CHECK (mode IN ('snapshot', 'live')),
+    duration_minutes INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'stopped', 'expired')),
+    latest_envelope_json TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    expires_at TEXT,
+    stopped_at TEXT,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_connect_location_conv ON connect_location_sessions(conversation_id, status);
+
+  CREATE TABLE IF NOT EXISTS connect_verifications (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES connect_conversations(id) ON DELETE CASCADE,
+    created_by TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'question_asked'
+      CHECK (status IN ('question_asked', 'evidence_submitted', 'confirmed', 'rejected')),
+    question_envelope_json TEXT NOT NULL,
+    evidence_envelope_json TEXT,
+    decision_envelope_json TEXT,
+    decided_by TEXT REFERENCES profiles(id),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS connect_handovers (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES connect_conversations(id) ON DELETE CASCADE,
+    proposed_by TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'proposed'
+      CHECK (status IN ('proposed', 'accepted', 'declined', 'handed_over', 'owner_confirmed', 'completed')),
+    proposal_envelope_json TEXT NOT NULL,
+    handed_over_at TEXT,
+    owner_confirmed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS connect_blocks (
+    blocker_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    blocked_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    conversation_id TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (blocker_id, blocked_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS connect_reports (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES connect_conversations(id) ON DELETE CASCADE,
+    reporter_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    reported_user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    message_id TEXT,
+    reason TEXT NOT NULL,
+    details TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'reviewing', 'resolved')),
+    created_at TEXT NOT NULL
+  );
 `);
 
 // Safe additive migration for existing SQLite databases without resetting records

@@ -504,7 +504,10 @@ export function DashboardShell({
                           onClick={() => {
                             onMarkNotificationRead(n.id);
                             setNotifOpen(false);
-                            if (n.deepLink.includes('verification')) onSelectTab('verification');
+                            if (n.deepLink.includes('messages')) {
+                              onNavigate(n.deepLink);
+                              onSelectTab('messages');
+                            } else if (n.deepLink.includes('verification')) onSelectTab('verification');
                             else if (n.deepLink.includes('recovery')) onSelectTab('recovery');
                             else if (n.deepLink.includes('matches')) onSelectTab('matches');
                             else if (n.deepLink.includes('lost')) onSelectTab('lost');

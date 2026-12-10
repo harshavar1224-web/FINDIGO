@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api.ts';
+import { ensureRegisteredLocalDevice } from '../lib/crypto/deviceStore.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import type {
   ItemReport,
@@ -27,6 +28,7 @@ import { ExplorePage } from './ExplorePage.tsx';
 interface DashboardPageProps {
   initialTab?: DashboardTab | 'admin';
   initialMatchId?: string | null;
+  initialConnectId?: string | null;
   onNavigate: (path: string) => void;
   onTabChange?: (tab: DashboardTab | 'admin') => void;
   onUnreadCountChange?: (count: number) => void;
@@ -42,6 +44,7 @@ const DEFAULT_STATS: UserDashboardStats = {
 export function DashboardPage({
   initialTab = 'explore',
   initialMatchId = null,
+  initialConnectId = null,
   onNavigate,
   onTabChange,
   onUnreadCountChange,
@@ -49,6 +52,7 @@ export function DashboardPage({
   const { user, loading: authLoading } = useAuth();
   const [activeTab, setActiveTab] = useState<DashboardTab | 'admin'>(initialTab);
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(initialMatchId);
+  const [selectedConnectId, setSelectedConnectId] = useState<string | null>(initialConnectId);
   const [searchQuery, setSearchQuery] = useState('');
 
   const [dashboardStats, setDashboardStats] = useState<UserDashboardStats>(DEFAULT_STATS);
@@ -64,6 +68,13 @@ export function DashboardPage({
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (initialConnectId) {
+      setSelectedConnectId(initialConnectId);
+      setActiveTab('messages');
+    }
+  }, [initialConnectId]);
 
   useEffect(() => {
     if (activeTab === 'overview') {
@@ -111,6 +122,7 @@ export function DashboardPage({
       return;
     }
     if (user) {
+      void ensureRegisteredLocalDevice(user.id).catch(() => null);
       void loadDashboardData();
     }
   }, [authLoading, user, loadDashboardData, onNavigate]);
@@ -211,6 +223,11 @@ export function DashboardPage({
           onSelectMatch={setSelectedMatchId}
           onRefresh={loadDashboardData}
           onSelectTab={(tab) => setActiveTab(tab)}
+          onOpenConnectConversation={(convId) => {
+            setSelectedConnectId(convId);
+            setActiveTab('messages');
+            onNavigate(`/dashboard?tab=messages&connect=${encodeURIComponent(convId)}`);
+          }}
         />
       ) : activeTab === 'verification' ? (
         <VerificationView
@@ -225,7 +242,7 @@ export function DashboardPage({
           onSelectTab={(tab) => setActiveTab(tab)}
         />
       ) : activeTab === 'messages' ? (
-        <MessagesView />
+        <MessagesView initialConnectId={selectedConnectId} />
       ) : activeTab === 'notifications' ? (
         <NotificationsView
           notifications={notifications}
@@ -233,6 +250,7 @@ export function DashboardPage({
           onMarkRead={(id) => void handleMarkNotificationRead(id)}
           onMarkAllRead={() => void handleMarkAllRead()}
           onSelectTab={(tab) => setActiveTab(tab)}
+          onNavigate={onNavigate}
         />
       ) : activeTab === 'settings' ? (
         <SettingsView

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Calendar, MapPin, Plus, Search, ShieldCheck } from 'lucide-react';
+import { Calendar, HandHeart, MapPin, Plus, Search, ShieldCheck } from 'lucide-react';
 import { apiRequest } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import type { GeoLocationDetails, ItemReport } from '../types/reclaim.ts';
@@ -10,6 +10,7 @@ import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { SkeletonCard } from '../components/ui/SkeletonCard.tsx';
 import { CategorySelect } from '../components/ui/CategorySelect.tsx';
 import { LiveMapLocationPicker } from '../components/maps/LiveMapLocationPicker.tsx';
+import { FoundItemContactModal } from '../components/connect/FoundItemContactModal.tsx';
 
 interface ExplorePageProps {
   onNavigate: (path: string) => void;
@@ -31,6 +32,16 @@ export function ExplorePage({ onNavigate }: ExplorePageProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedItem, setSelectedItem] = useState<ItemReport | null>(null);
+  const [contactTarget, setContactTarget] = useState<ItemReport | null>(null);
+
+  const handleTriggerFoundContact = (item: ItemReport) => {
+    if (!user) {
+      onNavigate('/auth');
+      return;
+    }
+    setSelectedItem(null);
+    setContactTarget(item);
+  };
 
   const handleMapFilterSelect = useCallback((loc: GeoLocationDetails) => {
     const chosen = loc.area || loc.placeName || loc.city || loc.formattedAddress;
@@ -309,13 +320,25 @@ export function ExplorePage({ onNavigate }: ExplorePageProps) {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setSelectedItem(item)}
-                      className="mt-4 w-full py-2.5 px-4 rounded-[10px] border border-[#C5CDD1] bg-[#D4D8DD]/65 text-xs font-semibold text-[#263442] hover:bg-[#1A2D42] hover:text-white hover:border-[#1A2D42] transition-colors cursor-pointer"
-                    >
-                      Inspect Public Details
-                    </button>
+                    <div className="mt-4 flex flex-col sm:flex-row gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedItem(item)}
+                        className="flex-1 py-2.5 px-3 rounded-[10px] border border-[#C5CDD1] bg-[#D4D8DD]/65 text-xs font-semibold text-[#263442] hover:bg-[#2E4156] hover:text-white hover:border-[#2E4156] transition-colors cursor-pointer"
+                      >
+                        Inspect Details
+                      </button>
+                      {(!user || user.id !== item.ownerId) && item.reportType === 'lost' && (
+                        <button
+                          type="button"
+                          onClick={() => handleTriggerFoundContact(item)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-[10px] bg-[#1A2D42] text-white text-xs font-semibold hover:bg-[#2E4156] transition-colors cursor-pointer"
+                        >
+                          <HandHeart className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>I Found This Item</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </article>
               );
@@ -436,19 +459,31 @@ export function ExplorePage({ onNavigate }: ExplorePageProps) {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedItem(null);
-                      onNavigate(user ? '/dashboard?tab=messages' : '/auth');
-                    }}
-                    className="px-4 py-2.5 rounded-[10px] bg-[#1A2D42] text-white text-sm font-semibold hover:bg-[#2E4156]"
+                    onClick={() => handleTriggerFoundContact(selectedItem)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] bg-[#1A2D42] text-white text-sm font-semibold hover:bg-[#2E4156] cursor-pointer"
                   >
-                    {user ? 'Open Dashboard Messages' : 'Sign In to Coordinate'}
+                    <HandHeart className="w-4 h-4" aria-hidden="true" />
+                    <span>{user ? 'I Found This Item' : 'Sign In — I Found This Item'}</span>
                   </button>
                 )}
               </div>
             </div>
           </div>
         </div>
+      )}
+
+      {contactTarget && (
+        <FoundItemContactModal
+          item={contactTarget}
+          onClose={() => setContactTarget(null)}
+          onOpenedConversation={(convId, pendingDraft) => {
+            if (pendingDraft && typeof window !== 'undefined') {
+              window.sessionStorage.setItem(`findigo_connect_draft:${convId}`, pendingDraft);
+            }
+            setContactTarget(null);
+            onNavigate(`/dashboard?tab=messages&connect=${encodeURIComponent(convId)}`);
+          }}
+        />
       )}
 
       {showMapPicker && (
